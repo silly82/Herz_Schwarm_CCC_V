@@ -26,6 +26,7 @@ from flashlib import term
 from flashlib.build import build_state, cli_path
 from flashlib.build import compile as do_compile
 from flashlib.build import upload_capture as do_upload_capture
+from flashlib.cache import ota_label
 from flashlib.firmware import read_firmware_string
 from flashlib.log import Log
 from flashlib.mac import _parse_mac as parse_mac
@@ -38,7 +39,6 @@ USE_ANSI = False
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKETCH_DIR = REPO_ROOT
 INO_PATH = REPO_ROOT / "Herz_Schwarm_CCC_V.ino"
-OTA_SECRET_PATH = REPO_ROOT / "ota_secret.h"
 FQBN = "esp32:esp32:esp32s3"
 BUILD_PATH = str(REPO_ROOT / "build_batch_gui")
 BIN_NAME = f"{INO_PATH.stem}.ino.bin"
@@ -110,7 +110,7 @@ def firmware_label(debug: bool) -> str:
 
 def stale_reason(debug: bool) -> Optional[str]:
     """None, wenn der Build im Build-Ordner zum Sketch und zum Modus passt."""
-    return build_state(BUILD_PATH, BIN_NAME, debug, [str(INO_PATH), str(OTA_SECRET_PATH)])
+    return build_state(BUILD_PATH, BIN_NAME, debug, str(SKETCH_DIR))
 
 
 def status_lines(state: dict) -> List[str]:
@@ -120,9 +120,9 @@ def status_lines(state: dict) -> List[str]:
     ports = state["ports"]
     port_text = C_BOLD(", ".join(ports)) if ports else C_YELLOW("keine ausgewählt")
     cli = cli_path()
+    ota = ota_label(Path(BUILD_PATH) / BIN_NAME, debug) if reason is None else "Funk-Update unbekannt"
     lines = [
-        f"Firmware   {C_BOLD(firmware_label(debug))}  ({'Debug' if debug else 'Release'}"
-        f"{', mit Funk-Update' if OTA_SECRET_PATH.exists() else ''})",
+        f"Firmware   {C_BOLD(firmware_label(debug))}  ({'Debug' if debug else 'Release'}, {ota})",
         f"Build      {build}",
         f"Ports      {port_text}",
     ]
@@ -227,7 +227,7 @@ def build(debug: bool) -> bool:
     ok = do_compile(FQBN, debug, BUILD_PATH, str(SKETCH_DIR), stream=True)
     secs = time.monotonic() - start
     if ok:
-        print(C_GREEN(f"✓ Build OK — {ver} ({secs:.0f} s)"))
+        print(C_GREEN(f"✓ Build OK — {ver}, {ota_label(Path(BUILD_PATH) / BIN_NAME, debug)} ({secs:.0f} s)"))
     else:
         print(C_RED("✗ Build fehlgeschlagen (siehe Ausgabe oben)"))
     return ok

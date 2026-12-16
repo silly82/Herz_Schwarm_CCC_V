@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import flash_gui  # noqa: E402
 from flashlib import term  # noqa: E402
-from flashlib.build import _run_capture, build_state, mark_build  # noqa: E402
+from flashlib.build import _run_capture
+from flashlib.cache import build_state, mark_build, source_digest, ota_label  # noqa: E402
 from flashlib.firmware import read_firmware_version  # noqa: E402
 from flashlib.log import Log  # noqa: E402
 from flashlib.ports import _discover_via_pyserial, _sorted_unique  # noqa: E402
@@ -93,21 +94,42 @@ def test_pyserial_discovery_filters_by_vendor(monkeypatch):
 def test_build_state(tmp_path):
     build = tmp_path / "build"
     build.mkdir()
-    src = tmp_path / "x.ino"
-    src.write_text("// sketch")
-    args = (str(build), "x.ino.bin", False, [str(src), str(tmp_path / "fehlt.h")])
-
+    (tmp_path / "x.ino").write_text("// sketch")
+    args = (str(build), "x.ino.bin", False, str(tmp_path))
+    image = build / "x.ino.bin"
     assert build_state(*args) == "kein Build vorhanden"
-    (build / "x.ino.bin").write_bytes(b"\xe9")
-    assert build_state(*args) == "Build-Modus unbekannt"
-    mark_build(str(build), debug=True)
-    assert build_state(*args) == "Build-Modus geändert"
-    mark_build(str(build), debug=False)
+    image.write_bytes(b"HERZCAP:BADGE:1:OTA:RELEASE;")
+    assert build_state(*args) is not None
+    mark_build(*args[:3], source_digest(tmp_path))
     assert build_state(*args) is None
+    assert build_state(str(build), image.name, True, str(tmp_path)) == "Build-Modus geändert"
+    for name in ("TapRelay.h", "ota_secret.h", "SwarmProtocol.h", "src/other/a.cpp"):
+        header = tmp_path / name
+        header.parent.mkdir(parents=True, exist_ok=True)
+        header.write_text("one")
+        os.utime(header, (100, 100))
+        assert build_state(*args) == "Badge-Quellen geändert"
+        mark_build(*args[:3], source_digest(tmp_path))
+        header.write_text("two")
+        os.utime(header, (100, 100))
+        assert build_state(*args) == "Badge-Quellen geändert"
+        header.unlink()
+        assert build_state(*args) == "Badge-Quellen geändert"
+        mark_build(*args[:3], source_digest(tmp_path))
+    image.write_bytes(b"HERZCAP:BADGE:1:USB:RELEASE;")
+    assert build_state(*args) == "Firmware-Datei geändert"
 
-    later = time.time() + 5
-    os.utime(src, (later, later))
-    assert build_state(*args) == "x.ino geändert"
+
+def test_ota_label(tmp_path):
+    image = tmp_path / "x.bin"
+    for cap, label in (("OTA", "mit Funk-Update"), ("USB", "nur USB")):
+        for mode in ("DEBUG", "RELEASE"):
+            marker = f"HERZCAP:BADGE:1:{cap}:{mode};".encode()
+            image.write_bytes(b"prefix" + marker + b"suffix")
+            assert ota_label(image, mode == "DEBUG") == label
+            assert ota_label(image, mode != "DEBUG") == "Funk-Update unbekannt"
+            image.write_bytes(marker * 2)
+            assert ota_label(image, mode == "DEBUG") == "Funk-Update unbekannt"
 
 
 # --- streaming capture ---

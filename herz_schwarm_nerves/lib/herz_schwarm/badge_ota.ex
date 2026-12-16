@@ -111,13 +111,31 @@ defmodule HerzSchwarm.BadgeOta do
         {:error, :not_an_esp_image}
 
       true ->
-        case parse_version(bin) do
-          {:ok, version} ->
-            {:ok, %{size: byte_size(bin), md5: :erlang.md5(bin), version: version}}
-
-          :error ->
-            {:error, :no_version_marker}
+        with {:ok, version} <- parse_version(bin),
+             :ok <- check_capability(bin) do
+          {:ok, %{size: byte_size(bin), md5: :erlang.md5(bin), version: version}}
+        else
+          :error -> {:error, :no_version_marker}
+          {:error, _} = error -> error
         end
+    end
+  end
+
+  defp check_capability(bin) do
+    case :binary.matches(bin, "HERZCAP:") do
+      [{pos, _}] ->
+        case binary_part(bin, pos, byte_size(bin) - pos) do
+          <<"HERZCAP:BADGE:1:OTA:RELEASE;", _::binary>> -> :ok
+          <<"HERZCAP:BADGE:1:USB:", _::binary>> -> {:error, :usb_only}
+          <<"HERZCAP:BADGE:1:OTA:DEBUG;", _::binary>> -> {:error, :debug_image}
+          _ -> {:error, :unsupported_image}
+        end
+
+      [] ->
+        {:error, :missing_capability}
+
+      _ ->
+        {:error, :ambiguous_capability}
     end
   end
 
@@ -126,7 +144,7 @@ defmodule HerzSchwarm.BadgeOta do
   `{:ok, {maj, min, patch}}` oder `:error`.
   """
   def parse_version(bin) when is_binary(bin) do
-    with {pos, len} <- :binary.match(bin, @marker),
+    with [{pos, len}] <- :binary.matches(bin, @marker),
          start = pos + len,
          rest = binary_part(bin, start, min(12, byte_size(bin) - start)),
          [_, a, b, c] <- Regex.run(~r/\A(\d{1,3})\.(\d{1,3})\.(\d{1,3});/, rest),

@@ -32,6 +32,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
         peers: peers.peers,
         find_msg: nil,
         active_mode: effect.active_mode,
+        send_failed: effect.send_failed,
         mode_name: effect.mode_name,
         bpm: effect.bpm,
         beat_active: effect.beat_active,
@@ -86,10 +87,14 @@ defmodule HerzSchwarmWeb.DashboardLive do
             &#x1F4F1; Peers: {@peer_count}
           </span>
           <span class={"badge #{if @active_mode > 0, do: "badge-active", else: "badge-idle"}"}>
-            {@mode_name}
+            Zuletzt gesendet: {@mode_name}
           </span>
         </div>
       </header>
+
+      <p :if={@send_failed} class="warn-banner mb-6" role="alert">
+        Befehl nicht gesendet. Angezeigt wird der zuletzt an die Bridge gesendete Effekt.
+      </p>
 
       <div :if={@warnings != []} id="warn-banner" class="warn-banner mb-6" role="alert">
         <p class="font-semibold mb-1">&#x26A0;&#xFE0F; Achtung</p>
@@ -309,12 +314,12 @@ defmodule HerzSchwarmWeb.DashboardLive do
         EffectEngine.trigger_effect(mode)
     end
 
-    {:noreply, assign(socket, wave_active: mode == 4)}
+    {:noreply, socket}
   end
 
   def handle_event("wave_stop", _, socket) do
     EffectEngine.stop_wave()
-    {:noreply, assign(socket, wave_active: false)}
+    {:noreply, socket}
   end
 
   def handle_event("set-bpm", %{"bpm" => bpm_str}, socket) do
@@ -374,6 +379,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
     {:noreply,
      assign(socket,
        active_mode: state.active_mode,
+       send_failed: state.send_failed,
        mode_name: state.mode_name,
        bpm: state.bpm,
        beat_active: state.beat_active,

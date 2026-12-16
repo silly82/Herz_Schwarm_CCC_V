@@ -9,7 +9,9 @@ class TapRelay {
         uint32_t count;
         uint8_t left;
     };
-    static constexpr unsigned capacity = 8;
+public:
+    static constexpr unsigned capacity = 25;
+private:
     Entry queue[capacity]{};
     unsigned head = 0, size = 0;
     uint32_t sentAt = 0, delayMs = 0;

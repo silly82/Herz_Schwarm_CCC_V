@@ -2,7 +2,7 @@ defmodule HerzSchwarm.MixProject do
   use Mix.Project
 
   @app :herz_schwarm
-  @version "0.3.0"
+  @version "0.4.0"
 
   def project do
     [

@@ -63,7 +63,7 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
         <ul class="list-disc pl-5 text-sm text-gray-300">
           <li>
             Badges ab Firmware 1.7.0, einmalig per USB geflasht und mit <code>ota_secret.h</code>
-            gebaut (WLAN-Zugang und Schlüssel). Auch die Update-Datei muss mit dieser Datei gebaut sein.
+            gebaut (WLAN-Zugang und Schlüssel). Die Update-Datei muss ein OTA-Release mit Gerätekennung sein (ab 1.9.0).
           </li>
           <li>
             Dieser Rechner ist im WLAN der Badges erreichbar; die Adresse unten ist seine Adresse dort.
@@ -303,7 +303,16 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
     do: "Keine gültige ESP32-Firmware (erwartet: Herz_Schwarm_CCC_V.ino.bin)."
 
   defp store_error_text(:no_version_marker),
-    do: "Keine Versionskennung gefunden — die Datei muss eine Badge-Firmware ab 1.7.0 sein."
+    do: "Versionskennung fehlt, ist ungültig oder mehrfach vorhanden."
+
+  defp store_error_text(:usb_only), do: "USB-Firmware ohne Funk-Update. Bitte ein OTA-Release bauen."
+  defp store_error_text(:debug_image), do: "Debug-Build erkannt. Bitte ein OTA-Release hochladen."
+
+  defp store_error_text(:missing_capability),
+    do: "OTA-Kennung fehlt. Bitte Firmware ab 1.9.0 neu bauen."
+
+  defp store_error_text(:ambiguous_capability), do: "Mehrere Gerätekennungen gefunden."
+  defp store_error_text(:unsupported_image), do: "Gerätetyp oder Protokoll nicht unterstützt."
 
   defp store_error_text({:read_failed, reason}), do: "Datei nicht lesbar: #{inspect(reason)}"
   defp store_error_text(reason), do: "Ablegen fehlgeschlagen: #{inspect(reason)}"

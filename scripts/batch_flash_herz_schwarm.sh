@@ -219,16 +219,20 @@ echo "Firmware-Build: ${FIRMWARE_STR}"
 echo "Gefundene Ports (${#PORTS[@]}): ${PORTS[*]}"
 echo
 
+CACHE=(python3 "${REPO_ROOT}/scripts/flashlib/cache.py" "$REPO_ROOT" "$BUILD_DIR" "${SKETCH}.bin" "$USE_DEBUG")
 if (( DO_COMPILE )); then
   echo "Kompilieren in ${BUILD_DIR} …"
-  # shellcheck disable=SC2086
-  arduino-cli compile --fqbn "$FQBN" "${BOARD_OPT[@]}" "${EXTRA_FLAGS[@]}" --build-path "$BUILD_DIR" "$REPO_ROOT"
-  echo
-else
-  if [[ ! -d "${BUILD_DIR}" ]]; then
-    echo "Fehler: ${BUILD_DIR} fehlt — bitte zuerst ohne --no-compile bauen." >&2
-    exit 1
+  if command -v python3 >/dev/null 2>&1; then
+    digest="$("${CACHE[@]}" digest)" || exit 1
   fi
+  arduino-cli compile --clean --fqbn "$FQBN" "${BOARD_OPT[@]}" "${EXTRA_FLAGS[@]}" --build-path "$BUILD_DIR" "$REPO_ROOT" || exit 1
+  if command -v python3 >/dev/null 2>&1; then
+    "${CACHE[@]}" "$digest" || exit 1
+  else
+    echo "Funk-Update unbekannt (ohne Python 3)"
+  fi
+else
+  "${CACHE[@]}" || exit 1
 fi
 
 for port in "${PORTS[@]}"; do

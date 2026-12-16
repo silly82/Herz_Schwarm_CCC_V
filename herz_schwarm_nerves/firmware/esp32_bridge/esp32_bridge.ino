@@ -64,9 +64,9 @@
 #include "mbedtls/base64.h"
 
 #define CCC_CHANNEL     13
-#define MAGIC_ID        0x421337CC
+#include "SwarmProtocol.h"
 #define BRIDGE_FW_MAJOR 0
-#define BRIDGE_FW_MINOR 5
+#define BRIDGE_FW_MINOR 6
 #define BRIDGE_FW_PATCH 0  // 0.5.0: Kommando "badge_ota" (Funk-Update der Badges auslösen, Modus 13); 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: Basisstation zählt nicht mehr als Station (keine unnötigen Retries, nicht in der Badge-Liste); 0.4.0: Tap-Counter (Modus 11) → UART-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, endlose Effekte)
 
 #define MAX_JSON_LEN    256
@@ -81,31 +81,12 @@
 #define ACK_TIMEOUT_MS    150    // Wartezeit auf Acks bevor ggf. erneut gebroadcastet wird
 #define MAX_RETRIES       2      // max. Re-Broadcasts pro Effekt (1 initial + 2 Retries)
 #define STATION_STALE_MS  5000   // Station gilt nach dieser Inaktivität als offline (Badges senden mit 20 Hz)
-#define SYNC_PACKET_LEGACY_LEN 13
-#define SYNC_MODE_IDENTIFY 9     // "Badge finden": SyncPacket + 6 Byte Ziel-MAC (Badge-FW >= 1.3)
-#define SYNC_MODE_WAVE_STOP 10   // Welle manuell beenden (Badge-FW, die Modus 4 endlos laufen lässt)
-#define SYNC_MODE_TAP      11    // Tap-Counter: virusID = Zählerstand; weitergeleitet + 6 Byte Ursprungs-MAC (Badge-FW >= 1.5)
-#define TAP_FWD_PACKET_LEN (sizeof(SyncPacket) + 6)
-#define SYNC_MODE_STOP_ALL 12    // „Alle stoppen“: räumt alle Effekte ab (virusID = Kennung des Stopps; Badge-FW >= 1.5, Kennung ab 1.6). Von der App sendbar, anders als 11
-#define MORSE_VIRUS_ID_MAX 99999UL  // IDs 1..99999 gehören dem Morse-Virus der Badges → von hier nie gesendet
 #define IDENTIFY_REPEATS   3     // Funk ist verlustbehaftet; Badge dedupliziert per virusID
 // Funk-Update der Badges (Badge-FW >= 1.7): fertig signiertes Paket aus der App, hier nur durchgereicht.
 // 54 Byte = SyncPacket + Zielversion(3) + IP(4) + Port(2) + Größe(4) + MD5(16) + HMAC-Tag(8)
-#define SYNC_MODE_BADGE_OTA  13
-#define BADGE_OTA_PACKET_LEN 54
 #define BADGE_OTA_REPEATS    3
 #define BADGE_OTA_GAP_MS     60
 
-struct __attribute__((packed)) SyncPacket {
-    uint32_t magic_id;
-    uint32_t beatCounter;
-    uint32_t virusID;
-    uint8_t  mode;
-    uint8_t  ver_major;
-    uint8_t  ver_minor;
-    uint8_t  ver_rel;
-    uint8_t  ver_dbg;
-};
 
 struct __attribute__((packed)) AckPacket {
     uint32_t magic_id;
@@ -118,7 +99,7 @@ struct Station {
     bool     ackedRound;
     int8_t   rssi;
     bool     hasVer;     // false bei 13-Byte-Paketen alter Firmware
-    uint8_t  ver[3];
+    uint8_t  ver[4];
     uint32_t taps;       // höchster gesehener Tap-Zählerstand dieser MAC (0 = keiner)
     uint32_t tapsSent;   // davon bereits als UART-Event gemeldet (loop() meldet taps > tapsSent)
 };
@@ -280,10 +261,11 @@ static void onDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int
             knownStations[idx].ver[0] = sp->ver_major;
             knownStations[idx].ver[1] = sp->ver_minor;
             knownStations[idx].ver[2] = sp->ver_rel;
+            knownStations[idx].ver[3] = sp->ver_dbg;
         }
         // Tap-Pakete tragen den Zählerstand in virusID → nie als Effekt-Ack werten.
         const bool isTap = sp && sp->mode == SYNC_MODE_TAP && len >= (int)sizeof(SyncPacket);
-        if (!isTap && pendingActive && virusID == pendingPkt.virusID) {
+        if (pendingActive && matchesEffectAck(pendingPkt, sp, virusID)) {
             knownStations[idx].ackedRound = true;
         }
         if (isTap) {
@@ -381,6 +363,7 @@ static void sendPeers(uint32_t seq) {
         doc["mac"] = mac;
         doc["rssi"] = snap[i].rssi;
         doc["fw"] = fw;
+        if (snap[i].hasVer) doc["debug"] = snap[i].ver[3];
         doc["age"] = now - snap[i].lastSeenMs;
         sendJson(doc);
     }
@@ -647,11 +630,11 @@ static void handleCommand(const char *json) {
             return;
         }
         const char *b64 = doc["pkt"] | "";
-        uint8_t pkt[BADGE_OTA_PACKET_LEN + 8];
+        uint8_t pkt[OTA_PACKET_LEN + 8];
         size_t n = 0;
         if (mbedtls_base64_decode(pkt, sizeof(pkt), &n, (const unsigned char *)b64, strlen(b64)) != 0 ||
-            n != BADGE_OTA_PACKET_LEN || *(const uint32_t *)pkt != MAGIC_ID ||
-            pkt[offsetof(SyncPacket, mode)] != SYNC_MODE_BADGE_OTA) {
+            n != OTA_PACKET_LEN || *(const uint32_t *)pkt != MAGIC_ID ||
+            pkt[offsetof(SyncPacket, mode)] != SYNC_MODE_OTA) {
             sendErrorSeq(seq, "bad badge_ota packet");
             return;
         }

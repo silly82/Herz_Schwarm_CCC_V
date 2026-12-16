@@ -7,7 +7,7 @@ defmodule HerzSchwarm.BadgeOtaTest do
 
   # Kleinstes "Image", das die Pruefungen besteht: ESP-Magic 0xE9 + Versions-Marker.
   defp image(version \\ "1.7.0") do
-    <<0xE9, 1, 2, 3>> <> "irgendwas" <> "HERZFW:" <> version <> ";" <> <<0, 255, 254>> <> "rest"
+    <<0xE9, 1, 2, 3>> <> "HERZCAP:BADGE:1:OTA:RELEASE;" <> "HERZFW:" <> version <> ";" <> <<0, 255, 254>> <> "rest"
   end
 
   defp tmp_dir do
@@ -38,6 +38,25 @@ defmodule HerzSchwarm.BadgeOtaTest do
   end
 
   describe "inspect_image/1" do
+    test "nur eindeutige OTA-Releases für Badge-Protokoll 1" do
+      old = <<0xE9>> <> "HERZFW:1.9.0;"
+      assert {:error, :missing_capability} = BadgeOta.inspect_image(old)
+
+      for {cap, reason} <- [
+            {"BADGE:1:USB:RELEASE", :usb_only},
+            {"BADGE:1:OTA:DEBUG", :debug_image},
+            {"BADGE:2:OTA:RELEASE", :unsupported_image}
+          ] do
+        assert {:error, ^reason} = BadgeOta.inspect_image(old <> "HERZCAP:#{cap};")
+      end
+
+      assert {:error, :ambiguous_capability} =
+               BadgeOta.inspect_image(image("1.9.0") <> "HERZCAP:BADGE:1:OTA:RELEASE;")
+
+      assert {:error, :no_version_marker} =
+               BadgeOta.inspect_image(image("1.9.0") <> "HERZFW:1.9.0;")
+    end
+
     test "liefert Groesse, MD5 und Version" do
       bin = image()
 

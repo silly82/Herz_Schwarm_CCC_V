@@ -51,18 +51,10 @@
 
 // --- Schwarm (muss zum Badge-Sketch passen) ---
 #define CCC_CHANNEL          13
-#define MAGIC_ID             0x421337CC
+#include "SwarmProtocol.h"
 #define PEER_TIMEOUT_MS      4000
 #define MAX_PEERS            32
-#define SYNC_PACKET_LEGACY_LEN 13
 #define SYNC_MODE_MAX        8   // Badge-FW kennt Modi 1..8
-#define SYNC_MODE_AMBIENT    7   // Farbe als 0xRRGGBB im beatCounter
-#define SYNC_MODE_IDENTIFY   9   // "Badge finden": SyncPacket + 6 Byte Ziel-MAC
-#define SYNC_MODE_WAVE_STOP  10  // Welle manuell stoppen; ausserhalb von SYNC_MODE_MAX (Sonderfall)
-#define SYNC_MODE_TAP        11  // Tap-Counter (nur Empfang): virusID = Zählerstand; weitergeleitet + 6 Byte Ursprungs-MAC
-#define SYNC_MODE_STOP_ALL   12  // „Alle stoppen“: virusID = Kennung des Stopps (ab Badge-FW 1.6 wirkt jeder Stopp je Badge genau einmal), Badges leiten begrenzt weiter; Badge-FW >= 1.5
-#define MORSE_VIRUS_ID_MAX   99999UL  // IDs 1..99999 gehören dem Morse-Virus der Badges (endet dort nach 3 s) → hier nie vergeben
-#define TAP_FWD_PACKET_LEN   (sizeof(SyncPacket) + 6)
 #define TAP_PUBLISH_RETRY_MS 500 // Pause nach fehlgeschlagenem MQTT-Publish eines Tap-Events
 #define IDENTIFY_REPEATS     3   // Funk ist verlustbehaftet; Badge dedupliziert per virusID
 #define WAVE_STOP_REPEATS    3   // Stopp-Broadcast mehrfach senden (wie Identify)
@@ -70,8 +62,8 @@
 #define HOSTNAME             "herz-base"
 
 #define BASESTATION_FW_MAJOR 0
-#define BASESTATION_FW_MINOR     4
-#define BASESTATION_FW_PATCH     2  // 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: andere Stationen (Bridge) nicht mehr in der Peer-Liste; 0.4.0: Tap-Counter (Modus 11): /api/peers "taps" + MQTT-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, Effekte laufen endlos)
+#define BASESTATION_FW_MINOR     5
+#define BASESTATION_FW_PATCH     0  // 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: andere Stationen (Bridge) nicht mehr in der Peer-Liste; 0.4.0: Tap-Counter (Modus 11): /api/peers "taps" + MQTT-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, Effekte laufen endlos)
 
 #define MQTT_NS "hs_mqtt"
 #define MQTT_HOST_DEF    "192.168.1.10"
@@ -81,16 +73,6 @@
 // PubSubClient-Puffer muss Header + Topic + Payload fassen
 #define MQTT_BUFFER_LEN       (MQTT_STATUS_JSON_LEN + sizeof(((MqttCfg *)0)->topicStatus) + 8)
 
-struct __attribute__((packed)) SyncPacket {
-    uint32_t magic_id;
-    uint32_t beatCounter;
-    uint32_t virusID;
-    uint8_t  mode;
-    uint8_t  ver_major;
-    uint8_t  ver_minor;
-    uint8_t  ver_rel;
-    uint8_t  ver_dbg;
-};
 
 struct PeerEntry {
     uint8_t mac[6];
@@ -130,12 +112,13 @@ static NetworkClient mqttNet;
 static PubSubClient mqtt(mqttNet);
 static uint32_t lastMqttPublish = 0;
 
-// Welle läuft (mode 4 gesendet, noch kein Stopp) — nur für den Web-UI-Toggle
-static bool waveRunning = false;
-static uint32_t lastWaveId = 0;  // ID der zuletzt gestarteten Welle (Ziel-ID im Stopp-Paket); bleibt nach Stopp erhalten
-// ID der zuletzt gestoppten Welle: weitergeleitete Pakete dieser ID setzen waveRunning nicht wieder.
-// Nur Vergleich über ID-Gleichheit, wird beim Start nicht gelöscht.
-static uint32_t waveStopId = 0;
+#include "WaveState.h"
+static WaveState wave;
+static void observeWaveState(uint8_t mode, uint32_t id) {
+    portENTER_CRITICAL(&peerMux);
+    wave.observe(mode, id);
+    portEXIT_CRITICAL(&peerMux);
+}
 
 static void sendEffectBroadcast(uint8_t mode, uint32_t beatCounter);
 static bool sendIdentify(const uint8_t *mac);
@@ -303,14 +286,7 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *data, int l
         return;
     }
 
-    // Wellenzustand aus weitergeleiteten Badge-Paketen lernen (auch für Wellen aus Nerves)
-    if (rx.mode == 4 && rx.virusID != waveStopId) {  // 4 = Welle
-        waveRunning = true;
-        lastWaveId = rx.virusID;
-    } else if (rx.mode == SYNC_MODE_WAVE_STOP) {
-        waveRunning = false;
-        waveStopId = (rx.virusID != 0) ? rx.virusID : lastWaveId;
-    }
+    observeWaveState(rx.mode, rx.virusID);
 }
 
 static void appendMac(char *buf, size_t buflen, size_t *off, const uint8_t *mac) {
@@ -780,11 +756,14 @@ static void handleApiPeersTable() {
     uint32_t now;
     int n = snapshotActivePeers(snap, &now);
     static char json[4096];  // static: Handler läuft nur im loop-Task; spart Stack (inkl. "taps" je Peer)
+    portENTER_CRITICAL(&peerMux);
+    const bool running = wave.running;
+    portEXIT_CRITICAL(&peerMux);
     size_t o = 0;
     o += snprintf(json + o, sizeof(json) - o,
                   "{\"station\":\"%u.%u.%u\",\"wave\":%s,\"ota_default\":%s,\"mqtt\":{\"enabled\":%s,\"connected\":%s},\"n\":%d,\"peers\":[",
                   BASESTATION_FW_MAJOR, BASESTATION_FW_MINOR, BASESTATION_FW_PATCH,
-                  waveRunning ? "true" : "false",
+                  running ? "true" : "false",
                   OTA_PASSWORD_IS_DEFAULT ? "true" : "false",
                   mqttCfg.enabled ? "true" : "false",
                   (mqttCfg.enabled && mqtt.connected()) ? "true" : "false",
@@ -913,7 +892,11 @@ static void sendEffectBroadcast(uint8_t mode, uint32_t beatCounter) {
     if (mode != SYNC_MODE_WAVE_STOP && mode != SYNC_MODE_STOP_ALL && (mode < 1 || mode > SYNC_MODE_MAX)) mode = 1;
     SyncPacket pkt = makeSyncPacket(mode, beatCounter);
     // Stopp trägt die ID der laufenden Welle (0 = unbekannt, Badges stoppen dann ihre lokale Welle)
-    if (mode == SYNC_MODE_WAVE_STOP) pkt.virusID = lastWaveId;
+    if (mode == SYNC_MODE_WAVE_STOP) {
+        portENTER_CRITICAL(&peerMux);
+        pkt.virusID = wave.running ? wave.lastId : 0;
+        portEXIT_CRITICAL(&peerMux);
+    }
     // Alle stoppen: behält die frische Zufalls-ID als Kennung des Stopps — Badges (ab 1.6)
     // verarbeiten jede Kennung genau einmal, verspätete Echos schalten so keinen danach
     // gestarteten Effekt ab. Die Badges leiten es begrenzt weiter, einmal senden reicht.
@@ -928,21 +911,7 @@ static void sendEffectBroadcast(uint8_t mode, uint32_t beatCounter) {
         Serial.println("esp_now_send effect failed");
     } else {
         Serial.printf("Effect broadcast mode=%u id=%lu\n", (unsigned)mode, (unsigned long)pkt.virusID);
-        if (mode == 4) {
-            waveRunning = true;
-            lastWaveId = pkt.virusID;
-        }
-        // waveStopId merken, damit verspätete mode-4-Pakete dieser Welle den UI-Zustand nicht wieder auf "läuft" setzen
-        if (mode == SYNC_MODE_WAVE_STOP) {
-            waveRunning = false;
-            waveStopId = pkt.virusID;
-        }
-        // Alle stoppen oder ein anderer Effekt (letzter gewinnt, Badges räumen die Welle ab):
-        // UI-Zustand zurücksetzen und verspätete Pakete der alten Welle ausblenden
-        if (mode == SYNC_MODE_STOP_ALL || (mode != 4 && mode != 5 && mode != SYNC_MODE_WAVE_STOP)) {
-            if (waveRunning) waveStopId = lastWaveId;
-            waveRunning = false;
-        }
+        observeWaveState(mode, pkt.virusID);
     }
 }
 

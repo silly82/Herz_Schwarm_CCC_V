@@ -16,6 +16,7 @@ defmodule HerzSchwarm.EffectEngine do
   @topic "effect:state"
 
   defstruct [
+    :send_failed,
     :active_mode,
     :active_id,
     :bpm,
@@ -154,26 +155,32 @@ defmodule HerzSchwarm.EffectEngine do
       beatCounter: beat_counter
     }
 
-    send_cmd(cmd)
-    count_trigger(mode)
+    case send_cmd(cmd) do
+      {:ok, _} ->
+        state = %{state | send_failed: false}
+        count_trigger(mode)
 
-    # Mode 10 = Welle stoppen: danach ist kein Effekt mehr aktiv.
-    # wave_id bleibt erhalten, damit mehrfaches Stoppen funktioniert.
-    active_mode = if mode == @mode_wave_stop, do: 0, else: mode
-    wave_id = if mode == 4, do: id, else: state.wave_id
-    wave_running = wave_running_after(mode, state.wave_running)
+        # Mode 10 = Welle stoppen: danach ist kein Effekt mehr aktiv.
+        # wave_id bleibt erhalten, damit mehrfaches Stoppen funktioniert.
+        active_mode = if mode == @mode_wave_stop, do: 0, else: mode
+        wave_id = if mode == 4, do: id, else: state.wave_id
+        wave_running = wave_running_after(mode, state.wave_running)
 
-    state = %{
-      state
-      | active_mode: active_mode,
-        active_id: id,
-        wave_id: wave_id,
-        wave_running: wave_running
-    }
+        state = %{
+          state
+          | active_mode: active_mode,
+            active_id: id,
+            wave_id: wave_id,
+            wave_running: wave_running
+        }
 
-    broadcast_state(state)
+        broadcast_state(state)
 
-    {:noreply, state}
+        {:noreply, state}
+
+      _ ->
+        send_failed(state)
+    end
   end
 
   # Stopp: Beat aus, Tempo auf 0.
@@ -216,11 +223,17 @@ defmodule HerzSchwarm.EffectEngine do
       beatCounter: System.os_time(:millisecond)
     }
 
-    send_cmd(cmd)
-    Metrics.increment(:triggers)
-    state = %{state | active_mode: 5, active_id: id}
-    broadcast_state(state)
-    {:noreply, state}
+    case send_cmd(cmd) do
+      {:ok, _} ->
+        state = %{state | send_failed: false}
+        Metrics.increment(:triggers)
+        state = %{state | active_mode: 5, active_id: id}
+        broadcast_state(state)
+        {:noreply, state}
+
+      _ ->
+        send_failed(state)
+    end
   end
 
   def handle_cast({:set_color, r, g, b}, state) do
@@ -232,21 +245,27 @@ defmodule HerzSchwarm.EffectEngine do
   def handle_cast(:stop_all, state) do
     # Modus 12 immer senden: stoppt alle Effekte und die Welle auf den Badges.
     # Fehler (z. B. Bridge getrennt) werden in send_cmd/1 geloggt, nicht geworfen.
-    send_cmd(stop_all_cmd())
-    if state.wave_running, do: Metrics.increment(:wave_stops)
+    case send_cmd(stop_all_cmd()) do
+      {:ok, _} ->
+        state = %{state | send_failed: false}
+        if state.wave_running, do: Metrics.increment(:wave_stops)
 
-    state = cancel_beat_timer(state)
+        state = cancel_beat_timer(state)
 
-    state = %{
-      state
-      | active_mode: 0,
-        active_id: 0,
-        beat_active: false,
-        wave_running: false
-    }
+        state = %{
+          state
+          | active_mode: 0,
+            active_id: 0,
+            beat_active: false,
+            wave_running: false
+        }
 
-    broadcast_state(state)
-    {:noreply, state}
+        broadcast_state(state)
+        {:noreply, state}
+
+      _ ->
+        send_failed(%{cancel_beat_timer(state) | beat_active: false})
+    end
   end
 
   @impl true
@@ -260,12 +279,18 @@ defmodule HerzSchwarm.EffectEngine do
       beatCounter: System.os_time(:millisecond)
     }
 
-    send_cmd(cmd)
-    Metrics.increment(:triggers)
+    case send_cmd(cmd) do
+      {:ok, _} ->
+        state = %{state | send_failed: false}
+        Metrics.increment(:triggers)
 
-    state = schedule_beat(%{state | active_mode: 5, active_id: id})
-    broadcast_state(state)
-    {:noreply, state}
+        state = schedule_beat(%{state | active_mode: 5, active_id: id})
+        broadcast_state(state)
+        {:noreply, state}
+
+      _ ->
+        send_failed(%{cancel_beat_timer(state) | beat_active: false})
+    end
   end
 
   def handle_info(:beat_tick, state) do
@@ -325,6 +350,12 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   # Sendet ein Kommando und zaehlt es (nur bei erfolgreichem Versand).
+  defp send_failed(state) do
+    state = %{state | send_failed: true}
+    broadcast_state(state)
+    {:noreply, state}
+  end
+
   defp send_cmd(cmd) do
     case Bridge.send_command(cmd) do
       {:ok, _seq} = ok ->
@@ -371,6 +402,7 @@ defmodule HerzSchwarm.EffectEngine do
 
   defp snapshot(state) do
     %{
+      send_failed: state.send_failed == true,
       active_mode: state.active_mode,
       active_id: state.active_id,
       bpm: state.bpm,

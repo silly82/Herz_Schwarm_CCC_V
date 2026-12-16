@@ -7,6 +7,23 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
+## Integration 1.9.0
+
+Dieser Stand ist für Tests vorgesehen. Die [Release-Matrix](release.json) beschreibt die zusammengehörigen Versionen.
+Mit **python scripts/check_release.py** im Projektordner die Versionen und das Funkformat prüfen.
+Die gemeinsame Paketdefinition steht in [SwarmProtocol.h](SwarmProtocol.h). Nach Änderungen mit
+**python scripts/check_release.py --sync** die Kopien in den beiden Arduino-Unterprojekten aktualisieren und mit einchecken.
+Das Funkformat bleibt bei Version 1. Der 17-Byte-Kopf und der 54-Byte-OTA-Auslöser bleiben unverändert.
+
+Ein Tap-Relay puffert 25 verschiedene Absender. Die bisherige Begrenzung der Funklast bleibt erhalten.
+Bei zwölf gleichzeitigen Meldungen über ein einziges Relay beginnt die letzte Weiterleitung frühestens nach 12,32 s.
+Bei 25 sind es 26,88 s. Der Host-Test in tests/swarm.cpp simuliert diesen Engpass und den Verlust des ersten Pakets je Sendefolge.
+Er ersetzt keinen Test der Reichweite. Mit mehr als 25 Absendern sind erneute Meldungen notwendig.
+
+Vor dem ersten Rollout zwei Badges per USB mit einer echten lokalen OTA-Konfiguration testen.
+Die Kennung bestätigt den Buildtyp. Sie prüft weder WLAN-Erreichbarkeit noch die Übereinstimmung der Schlüssel.
+Für eine Rückkehr zu einem älteren Stand USB verwenden.
+
 ### Was ist das?
 Ein Schwarm von 8x8 LED Herz-Badges auf Basis der **Waveshare ESP32-S3-Matrix**. Die Badges kommunizieren über **ESP-NOW**, synchronisieren ihren Takt, reagieren auf die Nähe anderer Geräte (RSSI) und enthalten interaktive Easter Eggs.
 
@@ -18,7 +35,7 @@ Ein Schwarm von 8x8 LED Herz-Badges auf Basis der **Waveshare ESP32-S3-Matrix**.
 - **Der Morse-Virus:** Morsese ein **«C»** (`- . - .`) über die BOOT-Taste, um einen weissen Blitz-Virus durch den gesamten Schwarm zu jagen. Ab Badge-FW 1.6.0 endet der Morse-Virus auf jedem Badge nach **3 s** von selbst (am Badge gibt es keine Stopp-Geste); nur der von Basisstation/App gestartete Virus läuft endlos bis zum Stopp.
 - **Die Welle (Basisstation):** Eine Welle breitet sich von der Basisstation aus: Badges in der Nähe leuchten zuerst, weiter entfernte später. Ein Durchlauf dauert ~4 s und wiederholt sich ab Badge-FW 1.4.1 **endlos** (Zyklus alle 4000 ms) — beendet wird die Welle erst per **manuellem Stopp** (Modus `10`, oder `12` für alle Effekte): Toggle im Web-UI, MQTT-Payload `10` oder Nerves-Dashboard; Badges leiten den Stopp begrenzt weiter, so erreicht er auch Geräte außerhalb der Basis-Reichweite. Ältere Badges verstehen den Stopp nicht und laufen wie bisher nach ~4 s aus. Ab Badge-FW 1.4.0: Wer die Basis direkt hört, zündet nach deren Signal (−45 dBm → sofort, −95 dBm → 2 s); alle anderen nach dem Badge, von dem sie die Welle haben, plus 150–750 ms je nach Signal zu ihm. Jedes Badge rechnet dabei auf den gemeinsamen Wellenstart zurück und übernimmt den kürzesten bekannten Weg — die Welle läuft so auch zu Badges, die die Basis gar nicht hören.
 - **Fernauslösung (Basisstation):** Kompatibles `SyncPacket` mit `mode` **1** (Virus), **2** (Regenbogen / Singularity-Optik), **3** (Primzahl-Party), **4** (Welle / RSSI-Ripple, 4-s-Zyklus), **5** (Beat-Puls ~150 ms), **6** (RSSI-Zonen-Farben), **7** (Ambient-Farbe), **8** (Strobe), **9** (Badge finden — nur das Badge mit der Ziel-MAC blinkt grün), **10** (Welle stoppen — beendet die laufende Welle, ab Badge-FW 1.4.1), **11** (Tap-Meldung — `virusID` = Tap-Zählerstand), **12** (Alle stoppen — global, `virusID` = Kennung des Stopps), **13** (Funk-Update auslösen — nur App + Bridge, ab Badge-FW 1.7.0). Ab Badge-FW **1.5.0** laufen alle visuellen Effekte **endlos**, bis man sie stoppt oder ein neu gestarteter visueller Effekt sie ersetzt („letzter Effekt gewinnt" — Beat und Identify bleiben dabei erhalten). Die früheren festen Fenster (Virus 3 s, Regenbogen 15 s, Primzahl 12 s, Zonen 5 s, Ambient 30 s, Strobe 2 s) sind nur noch **nominale Zykluslängen**, nach denen der Effekt sich wiederholt. Ausnahmen: **Beat** bleibt ein 150-ms-Puls pro Paket, **Identify** (Modus 9) bleibt 10 s. Neue `virusID` pro Effekt verhindert Doppel-Trigger; während eines Effekts wird der passende `mode` weitergesendet (Kettenreaktion im Schwarm).
-- **Tap-Counter (BOOT-Taste, ab Badge-FW 1.5.0):** Kurze Drücke auf die BOOT-Taste (**≤ 250 ms** — dieselben Ereignisse, die in der Morse-Eingabe ein Punkt sind; Morse unverändert) werden gezählt und als Modus `11` gemeldet (`virusID` = Zählerstand, monoton; 3× im 60-ms-Abstand plus Nachsendung nach 1,2 s, einmal beim Start). Andere Badges leiten fremde Tap-Pakete begrenzt weiter (**23 Byte** mit angehängter Ursprungs-MAC) und merken sich je MAC den höchsten Stand (Dedup). Der Zählerstand wird gedrosselt in NVS gespeichert (Namespace `hstap`, regulär höchstens einmal in 30 s). Ab 1.8.1 puffert das Relay bis zu acht Absender und behält je MAC den höchsten Stand. Vor dem OTA-Start sichert das Badge offene Taps. Scheitert das Speichern, versucht es das Badge nach 30 s genau einmal erneut. Bei erneutem Fehler bricht es den Update-Auftrag ab. Bei Stromausfall können ungesicherte Taps verloren gehen. In der Nerves-App endet die Kette als **Tap-Counter-Karte** (Gesamtsumme und je Badge, Reset mit Rückfrage — Reset setzt nur die Anzeige auf 0, die Badge-Zähler laufen weiter).
+- **Tap-Counter (BOOT-Taste, ab Badge-FW 1.5.0):** Kurze Drücke auf die BOOT-Taste (**≤ 250 ms** — dieselben Ereignisse, die in der Morse-Eingabe ein Punkt sind; Morse unverändert) werden gezählt und als Modus `11` gemeldet (`virusID` = Zählerstand, monoton; 3× im 60-ms-Abstand plus Nachsendung nach 1,2 s, einmal beim Start). Andere Badges leiten fremde Tap-Pakete begrenzt weiter (**23 Byte** mit angehängter Ursprungs-MAC) und merken sich je MAC den höchsten Stand (Dedup). Der Zählerstand wird gedrosselt in NVS gespeichert (Namespace `hstap`, regulär höchstens einmal in 30 s). Ab 1.9.0 puffert das Relay bis zu 25 Absender und behält je MAC den höchsten Stand. Vor dem OTA-Start sichert das Badge offene Taps. Scheitert das Speichern, versucht es das Badge nach 30 s genau einmal erneut. Bei erneutem Fehler bricht es den Update-Auftrag ab. Bei Stromausfall können ungesicherte Taps verloren gehen. In der Nerves-App endet die Kette als **Tap-Counter-Karte** (Gesamtsumme und je Badge, Reset mit Rückfrage — Reset setzt nur die Anzeige auf 0, die Badge-Zähler laufen weiter).
 - **Alle stoppen (Modus `12`, ab Badge-FW 1.5.0):** Globaler Stopp. Ab Badge-FW 1.6.0 / Basisstation 0.4.2 / Bridge 0.4.2 / App 0.2.2 trägt jeder Stopp eine eigene Kennung im `virusID`-Feld und wirkt je Badge genau einmal — ein verspätetes Echo schaltet so keinen Effekt mehr ab, der nach dem Stopp gestartet wurde (`virusID = 0` von älteren Sendern wird weiter verstanden, dann ohne diesen Schutz). Badges deaktivieren alle Effekt-Slots außer Identify und leiten den Stopp begrenzt weiter (max. 3 Sendungen, ~60 ms Abstand, dann 1000 ms Sperre — gleiches Muster wie der Wellen-Stopp). Erreichbar über Dashboard-Knopf „Alle Effekte auf den Badges stoppen", Basisstation-Knopf „⏹ Alle stoppen", `POST /api/effect?m=12` oder MQTT-Payload `12`.
 - **Bewegungssensor (ab Badge-FW 1.8.0):** Schütteln lässt das Herz 1,5 s mit weißen Funken flattern. Optional: „Herz immer aufrecht" und Abdunkeln in Ruhe (beides standardmäßig aus). Am Gerät noch nicht getestet — siehe *Bewegungssensor*.
 - **Funk-Update (ab Badge-FW 1.7.0):** Badges laden eine neue Firmware selbst per WLAN, ausgelöst über den Schwarm-Funk von der App-Seite `/badge-update` (Modus `13`, mit Schlüssel abgesichert). Nur in Builds mit `ota_secret.h`; am Gerät noch nicht getestet — siehe *Funk-Update der Badges*.
@@ -45,7 +62,7 @@ A swarm of 8x8 LED heart badges based on the **Waveshare ESP32-S3-Matrix**. They
 - **The Morse Virus:** Morse a **"C"** (`- . - .`) using the BOOT button to trigger a white flash "virus" across the entire swarm. From badge FW 1.6.0 the Morse virus ends after **3 s** on every badge (there is no stop gesture on the badge); only a virus started from the base station or the app runs until stopped.
 - **The Wave (base station):** A wave ripples outward from the base station: nearby badges light up first, distant ones later. One pass takes ~4 s; from badge FW 1.4.1 the wave **repeats endlessly** (4000 ms cycle) and only ends on a **manual stop** (mode `10`, or `12` to stop all effects): toggle in the web-UI, MQTT payload `10`, or Nerves dashboard — badges relay the stop with limited rebroadcasts, so it also reaches devices outside the base's range. Older badges don't understand the stop and finish after ~4 s as before. From badge FW 1.4.0, badges that hear the base fire by its signal strength (−45 dBm → immediately, −95 dBm → 2 s); others fire after the badge they got the wave from, plus 150–750 ms by signal to it. Every badge aligns to the shared wave start and keeps the shortest known path, so the wave also reaches badges out of the base's range.
 - **Remote trigger (base station):** Compatible `SyncPacket` with `mode` **1** (virus), **2** (rainbow / singularity look), **3** (prime-party look), **4** (wave / RSSI ripple, 4 s cycle), **5** (beat pulse ~150 ms), **6** (RSSI zone colors), **7** (ambient color), **8** (strobe), **9** (find badge — only the badge with the target MAC blinks green), **10** (stop the wave — ends the running wave, badge FW 1.4.1+), **11** (tap report — `virusID` = tap counter), **12** (stop all — global, `virusID` = id of this stop), **13** (trigger over-the-air update — app + bridge only, badge FW 1.7.0+). From badge FW **1.5.0** all visual effects run **endlessly** until stopped or until a newly started visual effect replaces them ("last effect wins" — beat and identify are kept). The previous fixed windows (virus 3 s, rainbow 15 s, prime 12 s, zones 5 s, ambient 30 s, strobe 2 s) are now only **nominal cycle lengths** after which the effect repeats. Exceptions: **beat** remains a 150 ms pulse per packet, **identify** (mode 9) stays at 10 s. A fresh `virusID` per effect avoids re-triggering; while active, badges forward the same `mode` for swarm propagation.
-- **Tap counter (BOOT button, badge FW 1.5.0+):** Short BOOT presses (**≤ 250 ms** — the same events that count as a dot in morse input; morse itself is unchanged) are counted and reported as mode `11` (`virusID` = counter, monotonic; sent 3× at 60 ms spacing plus a re-send after 1.2 s, and once at boot). Other badges relay foreign tap packets with limited rebroadcast (**23 bytes** with the origin MAC appended) and keep the highest value per MAC (dedup). The counter is persisted to NVS with throttling (namespace `hstap`, normally at most once every 30 s). Since 1.8.1 the relay queues up to eight senders and retains the highest count per MAC. The badge saves pending taps before OTA and retries once after 30 s if saving fails. A second failure cancels the update. Sudden power loss can still erase unsaved taps. In the Nerves app the chain ends on a **Tap-Counter card** (total and per badge, reset with confirmation — reset only zeroes the display, badge counters keep running).
+- **Tap counter (BOOT button, badge FW 1.5.0+):** Short BOOT presses (**≤ 250 ms** — the same events that count as a dot in morse input; morse itself is unchanged) are counted and reported as mode `11` (`virusID` = counter, monotonic; sent 3× at 60 ms spacing plus a re-send after 1.2 s, and once at boot). Other badges relay foreign tap packets with limited rebroadcast (**23 bytes** with the origin MAC appended) and keep the highest value per MAC (dedup). The counter is persisted to NVS with throttling (namespace `hstap`, normally at most once every 30 s). Since 1.9.0 the relay queues up to 25 senders and retains the highest count per MAC. The badge saves pending taps before OTA and retries once after 30 s if saving fails. A second failure cancels the update. Sudden power loss can still erase unsaved taps. In the Nerves app the chain ends on a **Tap-Counter card** (total and per badge, reset with confirmation — reset only zeroes the display, badge counters keep running).
 - **Stop all (mode `12`, badge FW 1.5.0+):** Global stop. From badge FW 1.6.0 / base station 0.4.2 / bridge 0.4.2 / app 0.2.2 every stop carries its own id in `virusID` and takes effect exactly once per badge, so a late echo can no longer switch off an effect started after the stop (`virusID = 0` from older senders is still understood, without that protection). Badges deactivate all effect slots except identify and relay the stop with limited rebroadcast (max. 3 sends, ~60 ms apart, then a 1000 ms lock — same pattern as the wave stop). Reachable via the dashboard button "Alle Effekte auf den Badges stoppen", the base station button "⏹ Alle stoppen", `POST /api/effect?m=12`, or MQTT payload `12`.
 - **Motion sensor (badge FW 1.8.0+):** Shaking the badge makes the heart flutter with white sparks for 1.5 s. Optional: "heart always upright" and dimming at rest (both off by default). Not yet tested on hardware — see *Bewegungssensor* (German).
 - **Over-the-air update (badge FW 1.7.0+):** Badges download new firmware over Wi-Fi themselves, triggered through the swarm radio from the app page `/badge-update` (mode `13`, protected by a shared key). Only in builds with `ota_secret.h`; not yet tested on hardware — see *Funk-Update der Badges* (German).
@@ -63,7 +80,7 @@ A swarm of 8x8 LED heart badges based on the **Waveshare ESP32-S3-Matrix**. They
 - **Serial debug on USB (ESP32-S3):** enable **USB CDC On Boot** (`CDCOnBoot=cdc`) and `ENABLE_SERIAL_DEBUG=1`. Because `upload` has no `--build-property`, use `--build-path build_debug` on compile and `--input-dir build_debug` on upload — see the **Arduino CLI** subsection under *Setup & Configuration* for copy-paste commands.
 - **Live log:** `arduino-cli monitor -p <port> -c baudrate=115200` in an **interactive** terminal; stop with `Ctrl+C` before flashing again.
 - **Batch flash (several devices):** `scripts/batch_flash_herz_schwarm.sh` needs **esptool** on `PATH` in addition to arduino-cli. See *Batch-Update* under *Setup & Configuration* (German) for options and the log files `firmware_update_log.csv` / `firmware_update_log.md`.
-- **Interactive TUI (currently v0.2.1):** running the same script in a terminal with `pyserial` installed auto-launches an ANSI menu (`scripts/flash_gui.py`) for port scanning, build mode (release/debug), compile, flash + MAC-read (parsed from upload output, no separate `esptool read_mac`), and log view. TUI covers **flash operations only** — effect control (modes 1–8, plus wave stop `10` and stop-all `12`) stays on the base station via Web-UI (port 80) or MQTT. macOS, Linux and (from v0.2.0) Windows; v0.2.0 also adds parallel flashing, retry of failed ports and automatic rebuild of a stale build.
+- **Interactive TUI (currently v0.3.0):** running the same script in a terminal with `pyserial` installed auto-launches an ANSI menu (`scripts/flash_gui.py`) for port scanning, build mode (release/debug), compile, flash + MAC-read (parsed from upload output, no separate `esptool read_mac`), and log view. TUI covers **flash operations only** — effect control (modes 1–8, plus wave stop `10` and stop-all `12`) stays on the base station via Web-UI (port 80) or MQTT. macOS, Linux and (from v0.2.0) Windows; v0.2.0 also adds parallel flashing, retry of failed ports and automatic rebuild of a stale build.
 - **Morse logging:** with debug on, each symbol prints as `[Morse]`; after 800 ms without a new symbol the word is evaluated (`-.-.` triggers the virus, otherwise `ignoriert`). With debug off, none of this is compiled into `loop()`.
 - **Firmware version:** see *Firmware-Version* (German section under *Setup & Configuration*): `FW_*` in `Herz_Schwarm_CCC_V.ino`; release `MAJOR.MINOR.PATCH`, debug `MAJOR.MINOR.PATCH+debug.DD` with `DD` 01–99.
 - **ESP-NOW:** firmware version is sent in each sync packet (17-byte `SyncPacket`); legacy 13-byte peers still work — see *ESP-NOW Paket (Sync)* in the German section.
@@ -168,12 +185,12 @@ chmod +x scripts/batch_flash_herz_schwarm.sh
 | (ohne Optionen) | Erkannte ESP32-Ports flashen, einmal kompilieren |
 | `--ports …` | Nur diese Gerätepfade (z. B. aus `arduino-cli board list`) |
 | `--all-usb` | Typische USB-Seriell-Pfade (`usbmodem*`, WCH, FTDI-ähnlich), wenn die CLI kein FQBN meldet |
-| `--no-compile` | Nur `upload` aus bestehendem `build_batch/` (nach vorherigem Lauf) |
+| `--no-compile` | Nur geprüften Build aus `build_batch/` verwenden (erfordert Python 3 und vorherigen Build mit 0.3.0) |
 | `--debug` | Entspricht **Serial-Debug**-Build: `CDCOnBoot=cdc` und `-DENABLE_SERIAL_DEBUG=1` (siehe oben) |
 
 Vor dem Lauf: **seriellen Monitor beenden** (`Ctrl+C`), sonst ist der Port belegt. Pro Gerät: zuerst Flash, danach MAC auslesen; Ergebnis `ok` / `upload_failed` / `ok_mac_unread` u. a. steht in der CSV/MD. Ausdrücklich mit **`bash ./scripts/...`** starten, falls die System-Shell zickt.
 
-### CLI Pseudo-GUI (interaktiv, aktuell v0.2.1)
+### CLI Pseudo-GUI (interaktiv, aktuell v0.3.0)
 
 `scripts/batch_flash_herz_schwarm.sh` startet **automatisch** eine interaktive TUI, wenn ein TTY erkannt wird und `pyserial` installiert ist. Die TUI (`scripts/flash_gui.py`) ist ein dünner Wrapper um die gleiche Logik — nutzt aber ANSI-Boxen für Menü, Live-Output und Multi-Select.
 
@@ -206,7 +223,7 @@ python scripts\flash_gui.py                # Windows (PowerShell)
 | `r` | Fehlgeschlagene Ports erneut flashen (erscheint nur nach einem Fehler) |
 | `q` | Beenden |
 
-Vor dem Flashen baut die TUI von selbst neu, wenn kein Build da ist, der Build-Modus gewechselt wurde oder `Herz_Schwarm_CCC_V.ino` bzw. `ota_secret.h` neuer sind als der Build. Ein Upload, der länger als 3 Minuten hängt, wird abgebrochen.
+Die TUI vergleicht Prüfsummen von Sketch, Headern, Konfiguration und Binary sowie den Build-Modus. Änderungen, neu hinzugefügte und entfernte Header lösen einen Neubau aus. Den OTA-Status liest das Tool direkt aus der fertigen Firmware. Ein Upload wird nach drei Minuten abgebrochen.
 
 **Geltungsbereich:** TUI ist **nur** für **Flash-Operationen** zuständig (Compile, Upload, MAC-Read, Log). Effekt-Steuerung (Modes 1–8 + Wellen-Stopp `10` + Alle stoppen `12`, Virus/Regenbogen/Beat/Ambient/…) läuft weiterhin über die **Basisstation**: per **Web-UI** (Port 80) oder per **MQTT** (Broker konfiguriert in NVS). Der TUI-Flasher hat keinen ESP-NOW-Adapter und ist deshalb kein Effekt-Tool.
 
@@ -248,7 +265,7 @@ Badges holen sich eine neue Firmware selbst per WLAN, ausgelöst über den Schwa
 
 1. `ota_secret.h.example` als `ota_secret.h` neben `Herz_Schwarm_CCC_V.ino` kopieren und alle drei Werte setzen: `OTA_WIFI_SSID`, `OTA_WIFI_PASS` (ein 2,4-GHz-WLAN, in dem der Rechner mit der App erreichbar ist) und `OTA_KEY` (langer zufälliger Text). Die Datei steht in `.gitignore`.
 2. Alle Badges **einmal per USB** mit dieser Firmware flashen. Ohne `ota_secret.h` wird der OTA-Code gar nicht mitkompiliert — im öffentlichen Repo gibt es bewusst keinen Standard-Schlüssel.
-3. Bridge auf 0.5.0 bringen (über `/bridge-update`).
+3. Bridge auf 0.6.0 bringen (über `/bridge-update`).
 4. Die App mit der Umgebungsvariable `BADGE_OTA_KEY` starten — exakt derselbe Text wie `OTA_KEY`.
 
 **Update ausführen:**
@@ -259,7 +276,7 @@ Badges holen sich eine neue Firmware selbst per WLAN, ausgelöst über den Schwa
 
 **Was die Badges tun:** Jedes Badge prüft den Auslöser (Modus `13`, HMAC-SHA256 mit `OTA_KEY`), leitet ihn begrenzt weiter (3×) und aktualisiert sich nur, wenn die Zielversion **neuer** ist als die eigene. Nach einer zufälligen Wartezeit (0,5–6,5 s, damit nicht alle gleichzeitig laden) verlässt es den Schwarm-Funk, meldet sich am WLAN an, lädt `http://<Adresse>:<Port>/firmware/badge.bin`, prüft Größe und MD5 und startet neu. Anzeige: **blau blinkend** = sucht WLAN, **blau füllend** = lädt, **grün** = fertig, **rot** = fehlgeschlagen. Auch nach einem Fehler startet das Badge neu und läuft mit der alten Firmware weiter; denselben Auslöser versucht es nicht noch einmal, erst einen neuen.
 
-**Grenzen:** Eine Firmware, die ohne `ota_secret.h` gebaut wurde, lässt sich per Funk einspielen, kann danach aber selbst kein Funk-Update mehr (dann wieder USB). Gleiche oder ältere Versionen werden abgelehnt — zum Testen die Version erhöhen. Die Basisstation kann das Update nicht auslösen, nur App + Bridge. Wer einen echten Auslöser mitschneidet, kann ihn erneut senden: Badges mit älterer Version versuchen dann das Update, scheitern ohne erreichbaren Server und sind dafür etwa 25 s aus dem Schwarm — eine fremde Firmware lässt sich so nicht einspielen (MD5 im signierten Auslöser).
+**Grenzen:** Die App ab 0.4.0 akzeptiert nur ein eindeutiges Badge-Image mit HERZFW und HERZCAP:BADGE:1:OTA:RELEASE;. Ältere Images ohne Kennung, USB-only und Debug werden abgewiesen. Gleiche oder ältere Versionen werden abgelehnt — zum Testen die Version erhöhen. Die Basisstation kann das Update nicht auslösen, nur App + Bridge. Wer einen echten Auslöser mitschneidet, kann ihn erneut senden: Badges mit älterer Version versuchen dann das Update, scheitern ohne erreichbaren Server und sind dafür etwa 25 s aus dem Schwarm — eine fremde Firmware lässt sich so nicht einspielen (MD5 im signierten Auslöser).
 
 ### Bewegungssensor (ab Badge 1.8.0)
 
@@ -302,7 +319,7 @@ Im Sketch `Herz_Schwarm_CCC_V.ino` oben bei den `FW_VERSION_*`-Defines. Versions
 | Build | Anzeige (Beispiel) | Bedeutung |
 |--------|-------------------|-----------|
 | **Release** (`ENABLE_SERIAL_DEBUG=0`) | `1.2.0` | `FW_VERSION_MAJOR.MINOR.PATCH` |
-| **Debug** (`ENABLE_SERIAL_DEBUG=1`) | `1.8.1+debug.02` | `FW_VERSION_MAJOR.MINOR.PATCH` mit `+debug.` und zweistelligem `FW_DEBUG_BUILD` (`01`…`99`) |
+| **Debug** (`ENABLE_SERIAL_DEBUG=1`) | `1.9.0+debug.01` | `FW_VERSION_MAJOR.MINOR.PATCH` mit `+debug.` und zweistelligem `FW_DEBUG_BUILD` (`01`…`99`) |
 
 **Versions-Helper** (`scripts/version.sh`):
 ```bash
@@ -314,12 +331,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** `1.8.1` — letzter Git-Tag `v1.4.0.0` (1.4.1 bis 1.8.1 sind noch nicht getaggt). Versionen aller Module: siehe *Versionen aller Module*.
+**Aktueller Stand:** 1.9.0 (Integration, noch kein Release-Tag).
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.9.0 | Gemeinsames Paketformat, getrennte OTA- und USB-Buildkennungen, Tap-Relay für 25 Absender. |
 | 1.8.1 | Tap-Weiterleitung mit acht Warteschlangenplätzen und Duplikaterkennung für 25 MACs. Fehlgeschlagene NVS-Schreibvorgänge werden wiederholt. Vor OTA gibt es nach 30 s einen zweiten Speicherversuch. Schlägt auch dieser fehl, entfällt das Update. Gerätetest offen. |
 | 1.8.0 | Bewegungssensor: Schütteln lässt das Herz flattern; „Herz immer aufrecht" und Abdunkeln in Ruhe als Optionen (siehe *Bewegungssensor*). Am Gerät noch nicht getestet. |
 | 1.7.0 | Funk-Update über WLAN, Modus `13` (siehe *Funk-Update der Badges*). Am Gerät noch nicht getestet. |
@@ -353,11 +371,11 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.8.1 |
-| Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.4.2 |
-| Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.5.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.3.0 |
-| Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.2.1 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.9.0 |
+| Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.5.0 |
+| Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.4.0 |
+| Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).
 

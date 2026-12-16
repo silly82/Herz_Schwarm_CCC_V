@@ -6,15 +6,15 @@ import os
 import subprocess
 import sys
 import threading
-from typing import Iterable, List, Optional
+from pathlib import Path
+from typing import List, Optional
 
+from .cache import build_state, mark_build, source_digest
 from .cli import find_cli
 
 DEBUG_EXTRA_FLAGS = ("-DENABLE_SERIAL_DEBUG=1",)
 DEBUG_BOARD_OPTS = ("CDCOnBoot=cdc",)
 
-# Merkt sich im Build-Ordner, ob dort ein Release- oder Debug-Build liegt.
-_STAMP_NAME = ".flashlib_build_mode"
 UPLOAD_TIMEOUT_S = 180
 
 
@@ -30,7 +30,7 @@ def cli_path() -> Optional[str]:
 
 def _compile_argv(fqbn: str, debug: bool, build_path: str, sketch_dir: str) -> List[str]:
     """Build argv (without binary path) for `arduino-cli compile`."""
-    argv = ["compile", "--fqbn", fqbn, "--build-path", build_path]
+    argv = ["compile", "--clean", "--fqbn", fqbn, "--build-path", build_path]
     if debug:
         argv += ["--board-options", "CDCOnBoot=cdc"]
         argv += ["--build-property", "compiler.cpp.extra_flags=-DENABLE_SERIAL_DEBUG=1"]
@@ -47,42 +47,6 @@ def _upload_argv(port: str, fqbn: str, debug: bool, build_path: str, sketch_dir:
     return argv
 
 
-def _mode_name(debug: bool) -> str:
-    return "debug" if debug else "release"
-
-
-def mark_build(build_path: str, debug: bool) -> None:
-    """Remember which mode the binary in `build_path` was built with."""
-    try:
-        with open(os.path.join(build_path, _STAMP_NAME), "w", encoding="utf-8") as f:
-            f.write(_mode_name(debug) + "\n")
-    except OSError:
-        pass
-
-
-def build_state(build_path: str, bin_name: str, debug: bool, sources: Iterable[str]) -> Optional[str]:
-    """Why the build in `build_path` cannot be flashed as is — or None if it is current.
-
-    A build is stale if the binary is missing, was built in the other mode
-    (release/debug) or is older than one of the existing `sources`.
-    """
-    bin_path = os.path.join(build_path, bin_name)
-    if not os.path.isfile(bin_path):
-        return "kein Build vorhanden"
-    try:
-        with open(os.path.join(build_path, _STAMP_NAME), encoding="utf-8") as f:
-            built_mode = f.read().strip()
-    except OSError:
-        built_mode = ""
-    if built_mode != _mode_name(debug):
-        return "Build-Modus geändert" if built_mode else "Build-Modus unbekannt"
-    bin_mtime = os.path.getmtime(bin_path)
-    for src in sources:
-        if os.path.isfile(src) and os.path.getmtime(src) > bin_mtime:
-            return f"{os.path.basename(src)} geändert"
-    return None
-
-
 def compile(
     fqbn: str,
     debug: bool,
@@ -95,13 +59,22 @@ def compile(
     if not cli:
         return False
     argv = _compile_argv(fqbn, debug, build_path, sketch_dir)
+    try:
+        before = source_digest(sketch_dir)
+    except OSError:
+        return False
     if stream:
         ok = subprocess.run([cli] + argv).returncode == 0
     else:
         ok = subprocess.run([cli] + argv, capture_output=True).returncode == 0
-    if ok:
-        mark_build(build_path, debug)
-    return ok
+    if not ok:
+        return False
+    binary = Path(sketch_dir).resolve().name + ".ino.bin"
+    try:
+        mark_build(build_path, binary, debug, before)
+    except OSError:
+        return False
+    return build_state(build_path, binary, debug, sketch_dir) is None
 
 
 def upload(

@@ -131,8 +131,17 @@ defmodule HerzSchwarm.PeerTracker do
   end
 
   def handle_info({:bridge, %{"evt" => "peer", "mac" => mac} = p}, state) do
-    peer = %{mac: mac, rssi: p["rssi"], fw: p["fw"] || "?", age_ms: p["age"]}
-    Metrics.add_rssi(mac, p["rssi"], p["fw"], p["age"])
+    fw =
+      case {p["fw"], p["debug"]} do
+        {version, debug} when is_binary(version) and debug in 1..99 ->
+          version <> "+debug." <> String.pad_leading(Integer.to_string(debug), 2, "0")
+
+        {version, _} ->
+          version || "?"
+      end
+
+    peer = %{mac: mac, rssi: p["rssi"], fw: fw, age_ms: p["age"]}
+    Metrics.add_rssi(mac, p["rssi"], fw, p["age"])
 
     # Dedup nach MAC (letzter Wert gewinnt), Batch hart auf @max_peers begrenzt (neueste bleiben).
     pending =

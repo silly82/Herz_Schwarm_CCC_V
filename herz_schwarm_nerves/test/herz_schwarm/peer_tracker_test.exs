@@ -39,6 +39,14 @@ defmodule HerzSchwarm.PeerTrackerMonitoringTest do
     assert b.online
   end
 
+  test "Debug-Build behält die Patchversion und ist vom Release unterscheidbar" do
+    info = %{"evt" => "peer", "mac" => @mac, "fw" => "1.9.0", "debug" => 1, "rssi" => -60, "age" => 10}
+    send(PeerTracker, {:bridge, info})
+    send(PeerTracker, {:bridge, %{"evt" => "peers"}})
+    assert [%{fw: "1.9.0+debug.01"}] = PeerTracker.get_status().peers
+    assert Metrics.snapshot().badges[@mac].fw == "1.9.0+debug.01"
+  end
+
   test "Peer-Liste wird weiterhin erst nach dem peers-Marker uebernommen" do
     peer(@mac, -70, 100)
     assert PeerTracker.get_status().peers == []

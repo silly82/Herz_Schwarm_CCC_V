@@ -1,6 +1,6 @@
 # Todo / Notizen (Projekt Herz-Schwarm)
 
-Stand: 2026-12-15 — Badge 1.8.1, Basisstation 0.4.2, Bridge 0.5.0, Nerves-App 0.3.0, Flash-Tooling 0.2.1 (Versionen aller Module: README → *Versionen aller Module*).
+Stand: 2026-12-16 — Integration 1.9.0. Modulversionen siehe release.json. Gerätetests und Freigabe stehen aus.
 
 Geflasht und am Gerät geprüft ist bisher nur der Stand bis Badge 1.5.0 (2 von 12 Badges), Basisstation 0.4.0
 und Bridge 0.4.0. Alles danach (Badge 1.5.1–1.8.0, Basisstation/Bridge 0.4.1–0.5.0) ist kompiliert, die
@@ -8,12 +8,17 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
 
 ## Offen
 
-- **Erst zwei Testgeräte, nach erfolgreicher Prüfung die übrigen Badges per USB auf 1.8.1 flashen** (Stand: 2 von 12 auf 1.5.0, eines auf 1.4.1). Wer das Funk-Update
+- Zuerst den Integrationsstand mit zwei Badges testen. Auf der Bridge und Basisstation den Ablauf Welle A, Welle B, verspäteter Stopp A, globaler Stopp prüfen.
+- App ohne aktive Bridge testen. Fehlgeschlagene Befehle dürfen keine erfolgreiche Zustandsänderung vortäuschen.
+- Für das Funk-Update je ein älteres, USB-only und Debug-Image als Negativtest verwenden. Nur ein höheres OTA-Release mit produktiver Konfiguration für den Positivtest freigeben.
+
+
+- **Erst zwei Testgeräte, nach erfolgreicher Prüfung die übrigen Badges per USB auf 1.9.0 flashen** (Stand: 2 von 12 auf 1.5.0, eines auf 1.4.1). Wer das Funk-Update
   nutzen will, legt vorher `ota_secret.h` an — sonst ist danach wieder USB nötig. Danach Basisstation (OTA) auf
-  0.4.2, Bridge (USB oder `/bridge-update`) auf 0.5.0 und die App auf dem Pi auf 0.3.0 bringen
+  0.5.0, Bridge auf 0.6.0 und die App auf dem Pi auf 0.4.0 bringen
   (`BADGE_OTA_KEY` in die Env-Datei).
 
-- **Bewegungssensor am Gerät testen** (Badge 1.8.1): Debug-Build flashen, im Log muss
+- **Bewegungssensor am Gerät testen** (Badge 1.9.0): Debug-Build flashen, im Log muss
   `[IMU] QMI8658 gefunden, aktiv` und danach alle 2 s eine Zeile mit `|a|` nahe 1.00 erscheinen. Steht dort
   „Werte unplausibel" oder gar nichts, stimmen Register/Messbereich nicht mit den Annahmen im Sketch überein
   (dann bleibt der Sensor aus, das Badge läuft normal). Danach: Schütteln → Herzflattern (Schwelle
@@ -21,7 +26,7 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   einmessen (README → *Bewegungssensor*), dann `IMU_AUTO_ROTATE` einschalten.
 
 - **Funk-Update der Badges am Gerät testen** (Badge 1.7.0 / Bridge 0.5.0 / App 0.3.0; bisher nur kompiliert
-  und in der CI geprüft). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.8.1 flashen,
+  und in der CI geprüft). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.9.0 flashen,
   eine separate Testversion mit höherer Versionsnummer bauen, unter `/badge-update` ablegen und auslösen. Prüfen:
   - beide Badges zeigen blau blinkend → blau füllend → grün und melden sich mit der Testversion zurück;
   - Badge außerhalb der Bridge-Reichweite bekommt den Auslöser über ein anderes Badge;
@@ -54,8 +59,8 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
 - **Tap-Counter im Feld testen:** Kette Badge-Zähler → SyncPacket → Bridge-Event `tap` (nur bei neuem Maximum)
   → Dashboard-Karte. Nach Neustart muss das Badge den letzten gespeicherten Stand laden. Bei Stromausfall
   können Taps seit der letzten Sicherung fehlen. Die App ignoriert Werte bis zum bisherigen Maximum.
-  - Acht Absender über ein Relay gleichzeitig tippen lassen und nach dem Senden die Endstände vergleichen.
-    Bei voller Warteschlange einen neunten Absender nach Freiwerden eines Platzes erneut senden lassen.
+  - 25 Absender über ein Relay gleichzeitig tippen lassen und nach dem Senden die Endstände vergleichen.
+    Bei voller Warteschlange einen 26. Absender nach Freiwerden eines Platzes erneut senden lassen.
   - Direkt nach einem Tap vor Ablauf der 30 s ein OTA starten. Der erste Tap nach Neustart muss zählen.
   - NVS-Schreibfehler simulieren. Nach 30 s muss genau ein weiterer Speicherversuch für OTA erfolgen. Bei Erfolg startet das Update. Bei erneutem Fehler muss das Badge den Auftrag abbrechen und im Schwarm bleiben.
 - **Farbprüfung Rot/Blau:** LED-Farbordnung ist jetzt RGB — an allen Badges prüfen, dass Rot und Blau

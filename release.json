@@ -1,0 +1,12 @@
+{
+  "release": "1.9.0",
+  "status": "integration",
+  "protocol": 1,
+  "components": {
+    "badge": "1.9.0",
+    "base": "0.5.0",
+    "bridge": "0.6.0",
+    "app": "0.4.0",
+    "flashlib": "0.3.0"
+  }
+}

@@ -86,7 +86,7 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
     assert first != second
   end
 
-  test "stop_all bei getrennter Bridge crasht nicht und raeumt lokalen Zustand auf" do
+  test "stop_all bei getrennter Bridge stoppt nur den lokalen Beat" do
     EffectEngine.trigger_effect(4)
     # Erst synchronisieren, damit der Trigger noch mit verbundener Bridge verarbeitet wird.
     EffectEngine.get_state()
@@ -94,9 +94,10 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
     EffectEngine.stop_all()
 
     state = EffectEngine.get_state()
-    assert state.active_mode == 0
+    assert state.active_mode == 4
+    assert state.send_failed
     assert state.beat_active == false
-    assert state.wave_running == false
+    assert state.wave_running == true
     assert Process.whereis(EffectEngine) != nil
     # Nur der Welle-Start (Modus 4) ging raus; der Stopp wurde verworfen.
     assert %{commands_sent: 1} = counters()
@@ -141,6 +142,15 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
   test "nicht gesendete Kommandos (Bridge getrennt) zaehlen nicht als commands_sent" do
     :sys.replace_state(Bridge, fn st -> %{st | connected: false} end)
     EffectEngine.trigger_effect(2)
-    assert %{triggers: 1, commands_sent: 0} = counters()
+    assert %{triggers: 0, commands_sent: 0} = counters()
+    assert %{active_mode: 0, send_failed: true} = EffectEngine.get_state()
+  end
+
+  test "UART-Schreibfehler lässt laufende Welle bestehen" do
+    EffectEngine.trigger_effect(4)
+    assert EffectEngine.get_state().wave_running
+    :sys.replace_state(Bridge, fn st -> %{st | write: fn _, _ -> {:error, :io} end} end)
+    EffectEngine.stop_wave()
+    assert %{wave_running: true, send_failed: true} = EffectEngine.get_state()
   end
 end

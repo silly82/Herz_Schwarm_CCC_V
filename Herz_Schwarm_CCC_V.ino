@@ -3,6 +3,7 @@
 #include <FastLED.h>
 #include <esp_wifi.h>
 #include <Preferences.h>
+#include "SwarmProtocol.h"
 
 // Funk-Update (OTA über WLAN, ab 1.7.0): nur aktiv, wenn ota_secret.h (gitignored, Vorlage:
 // ota_secret.h.example) WLAN-Zugang und Schlüssel definiert. Ohne die Datei wird der gesamte
@@ -54,9 +55,9 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   8
-#define FW_VERSION_PATCH   1  // 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
-#define FW_DEBUG_BUILD     2  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
+#define FW_VERSION_MINOR   9
+#define FW_VERSION_PATCH   0  // 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
 #error "FW_DEBUG_BUILD muss zwischen 1 und 99 liegen (zweistelliger Debug-Zähler)."
@@ -67,8 +68,20 @@
 // setup() liest den Marker über einen volatile-Zeiger, damit ihn der Linker nicht entfernt.
 #define FW_STR_(x) #x
 #define FW_STR(x) FW_STR_(x)
+// Die App akzeptiert ausschliesslich OTA-Release-Builds für dieses Protokoll.
+#if OTA_ENABLED
+#define BADGE_TRANSPORT "OTA"
+#else
+#define BADGE_TRANSPORT "USB"
+#endif
+#if ENABLE_SERIAL_DEBUG
+#define BADGE_PROFILE "DEBUG"
+#else
+#define BADGE_PROFILE "RELEASE"
+#endif
 static const char FW_MARKER[] =
-    "HERZFW:" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH) ";";
+    "HERZFW:" FW_STR(FW_VERSION_MAJOR) "." FW_STR(FW_VERSION_MINOR) "." FW_STR(FW_VERSION_PATCH) ";"
+    "HERZCAP:BADGE:" FW_STR(SWARM_PROTOCOL_VERSION) ":" BADGE_TRANSPORT ":" BADGE_PROFILE ";";
 static const char *volatile fwMarkerPtr = FW_MARKER;
 
 // --- HARDWARE EINSTELLUNGEN ---
@@ -120,7 +133,6 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 
 // --- CCC & SYNC SETTINGS ---
 #define CCC_CHANNEL 13          
-#define MAGIC_ID    0x421337CC  
 #define PEER_TIMEOUT 4000       // Nach 4 Sek. wird ein verschwundenes Badge gelöscht
 #define MAX_PEERS   25
 #define SYNC_TX_INTERVAL_MS 50  // 20 Hz Sync-Broadcast (Frame-Rate bleibt 50 Hz)
@@ -134,26 +146,12 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 // Remote-Effekte (Basisstation / kompatibles Paket): mode im SyncPacket.
 // Die visuellen Effekte (1–4, 6–8) laufen endlos, bis Modus 12 („Alle stoppen“) oder ein anderer
 // visueller Effekt kommt (letzter gewinnt). Nur Beat (150-ms-Puls) und Identify (10 s) laufen aus.
-#define SYNC_MODE_VIRUS    1  // weißer Blitz (wie Morse -.-.) — Zyklus 3 s
-#define SYNC_MODE_RAINBOW  2  // Singularity-Regenbogen
-#define SYNC_MODE_PRIME    3  // Primzahl-Puls + Sparkles
-#define SYNC_MODE_WAVE     4  // Welle: ripple von Basisstation nach RSSI-Distanz
-#define SYNC_MODE_BEAT     5  // Beat-Sync Puls (manuell oder BPM)
-#define SYNC_MODE_ZONE     6  // RSSI-Zonen-Farben
-#define SYNC_MODE_AMBIENT  7  // Feste Farbe (alle LEDs)
-#define SYNC_MODE_STROBE   8  // Strobe-Blitz
-#define SYNC_MODE_IDENTIFY 9  // "Badge finden": nur das Badge mit der Ziel-MAC blinkt grün
-#define SYNC_MODE_WAVE_STOP 10 // Welle manuell stoppen (Welle läuft sonst endlos im 4-s-Zyklus)
-#define SYNC_MODE_TAP      11 // Tap-Counter: virusID = Zählerstand (monoton, 32 Bit); weitergeleitet + 6 Byte Ursprungs-MAC
-#define SYNC_MODE_STOP_ALL 12 // „Alle stoppen“: räumt alle Effekte außer Identify ab; virusID = Kennung des Stopps (jeder Stopp wirkt je Badge genau einmal; 0 = alte Sender ohne Kennung); begrenzt weitergeleitet
 // IDs 1..MORSE_VIRUS_ID_MAX sind dem Morse-Virus der Badges vorbehalten: ein solcher Virus
 // endet nach 3 s von selbst (am Badge gibt es keine Stopp-Geste). Stationen vergeben größere
 // IDs, deren Effekte laufen endlos bis zum Stopp.
-#define MORSE_VIRUS_ID_MAX 99999UL
 #define ALL_STOP_SEEN_SLOTS 4  // zuletzt verarbeitete Stopp-Kennungen (Ringpuffer)
 // Funk-Update: SyncPacket + Zielversion, Server-IP/Port, Größe, MD5 und HMAC-Tag (54 Byte,
 // siehe OtaTrigger). Nur mit ota_secret.h wirksam; ältere Firmware ignoriert den Modus.
-#define SYNC_MODE_OTA      13
 #define OTA_TAG_LEN        8       // gekürzter HMAC-SHA256 über alles davor
 #define OTA_FWD_COUNT      3       // Auslöser begrenzt weiterleiten (wie Stopp) …
 #define OTA_FWD_GAP_MS     60
@@ -177,6 +175,7 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 #define TAP_RESEND_MS      1200    // einmal Nachsendung nach dem letzten Burst (jenseits der Weiterleitungs-Sperre)
 #define TAP_BOOT_DELAY_MS  500     // Stand nach dem Boot einmal melden (Funk ist dann bereit)
 #include "TapRelay.h"
+static_assert(TapRelay::capacity == MAX_PEERS, "Tap relay must cover all peers");
 #define TAP_SEEN_SLOTS     MAX_PEERS  // Echo-Unterdrückung für alle erfassten Peers
 #define TAP_SAVE_INTERVAL_MS 30000 // Zählerstand höchstens alle 30 s in den Flash (Verschleiß)
 #define TAP_NVS_NAMESPACE  "hstap"
@@ -204,7 +203,6 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 // SyncPacket enthaelt A.B.C (ver_rel=PATCH) + ver_dbg (Debug-Build-Zaehler 1..99 oder 0=Release).
 // D (Git-Build-Nummer) wird NICHT per Funk gesendet, nur in Git-Tags gefuehrt (Platz + Kabel-Last).
 // ver_rel = PATCH bei Release (ver_dbg==0); ver_dbg 1…99 = Debug-Build (+debug), 0 = Release-Binary.
-#define SYNC_PACKET_LEGACY_LEN 13
 // Identify-Pakete hängen 6 Byte Ziel-MAC an das SyncPacket an (17 + 6 = 23 Byte).
 // Ältere Firmware liest nur sizeof(SyncPacket) und kennt Modus 9 nicht → ignoriert.
 #define IDENTIFY_PACKET_LEN (sizeof(SyncPacket) + 6)
@@ -216,18 +214,7 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 // Tap-Pakete: direkt vom Badge = SyncPacket (17 Byte, MAC = Absender). Von einem Nachbarn
 // weitergeleitet: + 6 Byte MAC des ursprünglichen Badges (23 Byte). Ältere Firmware kennt
 // Modus 11 nicht und ignoriert beide Längen.
-#define TAP_FWD_PACKET_LEN (sizeof(SyncPacket) + 6)
 
-struct __attribute__((packed)) SyncPacket {
-    uint32_t magic_id;
-    uint32_t beatCounter;
-    uint32_t virusID;
-    uint8_t  mode;
-    uint8_t  ver_major;
-    uint8_t  ver_minor;
-    uint8_t  ver_rel;
-    uint8_t  ver_dbg;
-};
 
 // --- MASKE (Oben definiert für den Compiler) ---
 const uint8_t heartMask[8][8] = {
@@ -481,7 +468,7 @@ struct __attribute__((packed)) OtaTrigger {
     uint8_t  md5[16];      // MD5 der .bin
     uint8_t  tag[OTA_TAG_LEN];
 };
-static_assert(sizeof(OtaTrigger) == 54, "OtaTrigger muss 54 Byte lang sein (App und Bridge bauen dasselbe Paket)");
+static_assert(sizeof(OtaTrigger) == OTA_PACKET_LEN, "OtaTrigger muss 54 Byte lang sein (App und Bridge bauen dasselbe Paket)");
 #define OTA_SIGNED_LEN (sizeof(OtaTrigger) - OTA_TAG_LEN)
 
 // OnDataRecv legt einen Auslöser nur ab; geprüft (HMAC) und ausgeführt wird in loop().
