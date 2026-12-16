@@ -7,7 +7,37 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
-### Integration 1.9.0
+### Entwicklung 1.10.0 · adaptive Synchronisation
+
+Das Badge wählt seine Senderate nach der Zahl der **direkt gehörten anderen Badges**.
+Basisstation und Bridge zählen nicht mit. Das Ziel für die Animation bleibt 50 Bilder pro Sekunde.
+
+| Nachbarn | Intervall | Reguläre Sync-Pakete je Badge und Sekunde |
+|---:|---:|---:|
+| 0–5 | 50 ms | 20 |
+| 6–15 | 100 ms | 10 |
+| 16–30 | 200 ms | 5 |
+| 31–60 | 500 ms | 2 |
+| 61–128 | 1000 ms | 1 |
+
+Beim Start verteilt sich der erste normale Sendetermin auf 0–499 ms. Weitere Termine variieren
+um bis zu 10 % des Sollintervalls. Bei zunehmender Dichte sinkt die Rate unmittelbar.
+Für eine höhere Rate muss die Dichte zwei Sekunden niedriger bleiben. Ein Peer läuft nach
+vier Sekunden ohne Empfang ab. Bei voller Tabelle ersetzt ein mindestens 3 dB stärkeres
+neues Signal den schwächsten Eintrag. Die Helligkeit folgt dem stärksten erfassten Signal.
+
+Ein Wechsel von Modus oder Effekt-ID löst weiterhin sofort im aktuellen Frame eine Sendung aus.
+Beat, Tap, Stopp und OTA können daher die Funklast über die Tabellenwerte erhöhen.
+Ältere Badges behalten ihre bisherigen Senderaten. Basisstation und Bridge verwalten weiterhin
+je 32 Stationen, die App 64 aktive Einträge. Eine grössere lokale Tabelle erweitert diese Grenzen nicht.
+
+**Testumfang:** [radio_scale.cpp](tests/radio_scale.cpp) prüft die echte Zeitplanung und
+Nachbartabelle auf dem Rechner. Die Ratenmessung nimmt eine bekannte, konstante Gruppengrösse an.
+Der zweite Test startet mit leeren Tabellen, verwirft pro Empfänger simuliert 0 oder 30 % der
+Pakete und reduziert den Schwarm nach elf Sekunden auf zwei Teilnehmer. Funkkollisionen,
+Reichweite und sichtbarer Phasenversatz sind damit nicht gemessen.
+
+### Kompatibilität und Build
 
 Dieser Stand ist für Tests vorgesehen. Die [Release-Matrix](release.json) beschreibt die zusammengehörigen Versionen.
 Mit `python scripts/check_release.py` im Projektordner die Versionen und das Funkformat prüfen.
@@ -158,9 +188,10 @@ Das Projekt hat bewusst **keine CI**. Vor einem Push von Hand prüfen:
 | Flash-Tooling | `python -m pytest scripts/flashlib/tests` (44 Tests) |
 | App | `mix test` in `herz_schwarm_nerves/` (braucht Elixir) |
 
-Die Basisstation und die Bridge nutzen die Board-Optionen ihrer jeweiligen `sketch.yaml`. Die beiden C++-Tests laufen ohne Hardware aus dem Projektordner unter Linux, macOS oder WSL.
+Die Basisstation und die Bridge nutzen die Board-Optionen ihrer jeweiligen `sketch.yaml`. Die C++-Tests laufen ohne Hardware aus dem Projektordner unter Linux, macOS oder WSL.
 
 ```sh
+g++ -std=c++17 -O2 tests/radio_scale.cpp -o /tmp/herz-radio && /tmp/herz-radio
 g++ -std=c++17 tests/tap_relay.cpp -o /tmp/herz-tap && /tmp/herz-tap
 g++ -std=c++17 tests/swarm.cpp -o /tmp/herz-swarm && /tmp/herz-swarm
 ```
@@ -329,7 +360,7 @@ Im Sketch `Herz_Schwarm_CCC_V.ino` oben bei den `FW_VERSION_*`-Defines. Versions
 | Build | Anzeige (Beispiel) | Bedeutung |
 |--------|-------------------|-----------|
 | **Release** (`ENABLE_SERIAL_DEBUG=0`) | `1.2.0` | `FW_VERSION_MAJOR.MINOR.PATCH` |
-| **Debug** (`ENABLE_SERIAL_DEBUG=1`) | `1.9.0+debug.01` | `FW_VERSION_MAJOR.MINOR.PATCH` mit `+debug.` und zweistelligem `FW_DEBUG_BUILD` (`01`…`99`) |
+| **Debug** (`ENABLE_SERIAL_DEBUG=1`) | `1.10.0+debug.01` | `FW_VERSION_MAJOR.MINOR.PATCH` mit `+debug.` und zweistelligem `FW_DEBUG_BUILD` (`01`…`99`) |
 
 **Versions-Helper** (`scripts/version.sh`):
 ```bash
@@ -341,12 +372,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.9.0 (Integration, noch kein Release-Tag).
+**Aktueller Stand:** 1.10.0 (Entwicklung, noch kein Release-Tag).
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.10.0 | Adaptive Senderate und 128 lokale Nachbarn. Hardwaretests offen. |
 | 1.9.0 | Gemeinsames Paketformat, getrennte OTA- und USB-Buildkennungen, Tap-Relay für 25 Absender. |
 | 1.8.1 | Tap-Weiterleitung mit acht Warteschlangenplätzen und Duplikaterkennung für 25 MACs. Fehlgeschlagene NVS-Schreibvorgänge werden wiederholt. Vor OTA gibt es nach 30 s einen zweiten Speicherversuch. Schlägt auch dieser fehl, entfällt das Update. Gerätetest offen. |
 | 1.8.0 | Bewegungssensor: Schütteln lässt das Herz flattern; „Herz immer aufrecht" und Abdunkeln in Ruhe als Optionen (siehe *Bewegungssensor*). Am Gerät noch nicht getestet. |
@@ -381,7 +413,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.9.0 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.10.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.5.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
 | Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.4.0 |
@@ -394,7 +426,7 @@ Kompaktes `SyncPacket` (packed): `magic_id`, `beatCounter`, `virusID`, `mode` wi
 
 **`beatCounter` = Schwarm-Takt (ab Badge-FW 1.2.2):** gemeinsamer Phasen-Zähler, ein Puls = 65536 Einheiten; die Helligkeit wird ausschließlich daraus berechnet. Empfängt ein Badge einen Wert, der vor seinem eigenen liegt, holt er weich auf (Max-Regel, ab 4 Pulsen Abstand direkter Sprung) — der Schwarm folgt so dem schnellsten Badge und pulsiert synchron. Ausnahme Modus `7`: dort ist `beatCounter` die Farbe. Pakete von Stationen (Basisstation/Bridge, `ver_major == 0`) zählen ab 1.3.0 nicht für den Takt — sie senden ihr `millis()` und ließen den Schwarm sonst bei jedem Effekt in der Phase springen. Bis 1.2.1 lief der Puls über `beatsin8()` mit dem lokalen `millis()` und war deshalb nie wirklich synchron.
 
-**Senderate:** Ab Badge-FW 1.2.1 broadcastet jedes Badge mit **20 Hz** (`SYNC_TX_INTERVAL_MS`, vorher 50 Hz = jeder Frame); bei einem Wechsel von `mode`/`virusID` wird sofort gesendet, damit sich Effekte ohne Verzögerung verbreiten. Das reduziert die Kanal-Last bei vielen Badges um 60 %.
+**Senderate:** Seit 1.10.0 adaptiv mit 1 bis 20 Hz, siehe Tabelle am Anfang. Bis 1.9.0 lag die reguläre Rate seit 1.2.1 bei 20 Hz.
 
 **`mode`-Werte (Badge & Basisstation):** `0` normal; `1` Virus-Animation; `2` Fern-Regenbogen; `3` Fern-Primzahl-Party; `4` Welle (RSSI-/Hop-basierter Ripple, ~4 s pro Durchlauf, ab Badge-FW 1.4.1 **endlos** wiederholt bis Stopp via Modus `10` (oder `12` für alle Effekte); ab Badge-FW 1.4.0 hängen Badges 2× `uint16` an — Phase im laufenden Zyklus (`elapsed % 4000`, 0…3999; vorher „ms seit Wellenstart“, da `uint16` bei endloser Welle nach ~65 s überlaufen würde) und eigene Puls-Verzögerung, 21 Byte; Layout unverändert, abwärtskompatibel; Stationen senden weiter 17 Byte); `5` Beat-Puls (weiss, ~150 ms pro Paket — bleibt ein Einzel-Puls, kein Endlos-Effekt); `6` RSSI-Zonen-Farben (rot/gelb/blau, nominaler Zyklus ~5 s); `7` Ambient-Farbe (RGB aus `beatCounter`, nominaler Zyklus ~30 s); `8` Strobe (weisse Blitze, nominaler Zyklus ~2 s) — `1`–`4`, `6`–`8` laufen ab Badge-FW 1.5.0 **endlos**, bis Stopp (`10`/`12`) oder bis ein neuer visueller Effekt sie ersetzt, die Zeiten sind dann nur noch nominale Zykluslängen; `9` „Badge finden“ (ab Badge-FW 1.3.0: Paket = `SyncPacket` + **6 Byte Ziel-MAC**, 23 Byte; nur das Badge mit dieser STA-MAC blinkt 10 s grün mit voller Helligkeit, ältere Firmware ignoriert es); `10` Welle stoppen (ab Badge-FW 1.4.1 / Basisstation 0.3.1; das Stopp-Paket trägt die Ziel-Wellen-ID im `virusID`-Feld, `0` = Wildcard „stoppe die laufende Welle“; Badges beenden die Welle und leiten den Stopp begrenzt weiter — max. 3 Sendungen, ~60 ms Abstand, danach 1000 ms Sperre — damit er auch Badges außerhalb der Basis-Reichweite erreicht; dieselbe Welle (gleiche `virusID`) zündet danach nicht wieder, ein neuer Wellenstart (neue `virusID`) läuft normal an; ältere Badges ignorieren `10` und laufen wie bisher in ~4 s aus); `11` Tap-Meldung (ab Badge-FW 1.5.0: Badge zählt kurze Drücke auf die BOOT-Taste ≤ 250 ms — dieselben Ereignisse, die in der Morse-Eingabe ein Punkt sind, Morse unverändert — und sendet `mode = 11` mit dem **Zählerstand in `virusID`** (monoton): 3× im Abstand von 60 ms plus Nachsendung nach 1,2 s, beim Start einmal; fremde Tap-Pakete werden begrenzt weitergeleitet — **23 Byte** mit angehängter Ursprungs-MAC —, gemerkt wird je MAC nur der **höchste** Stand (Dedup); Zählerstand wird gedrosselt in NVS gespeichert (Namespace `hstap`, regulär höchstens einmal in 30 s, zusätzlich vor OTA)); `12` Alle stoppen (ab Badge-FW 1.5.0: **global**; `virusID` = Kennung des Stopps, ab 1.6.0 wirkt jede Kennung je Badge genau einmal, `0` = alter Sender ohne Kennung; Badges deaktivieren alle Effekt-Slots außer Identify und leiten den Stopp begrenzt weiter — max. 3 Sendungen, ~60 ms Abstand, danach 1000 ms Sperre, gleiches Muster wie der Wellen-Stopp). `13` Funk-Update auslösen (ab Badge-FW 1.7.0, nur in Builds mit `ota_secret.h`; **54 Byte**: `SyncPacket` + Zielversion (3) + IPv4-Adresse (4) + Port (2) + Größe (4) + MD5 (16) + Prüfwert (8, gekürzter HMAC-SHA256 über die ersten 46 Byte); `virusID` = Kennung des Auslösers; gesendet nur von App + Bridge, Badges leiten 3× weiter — siehe *Funk-Update der Badges*). (`1`–`9` lösen Effekte aus — mit `11` seit 1.5.0 die Tap-*Meldung*, kein Effekt; `10` beendet die Welle, `12` stoppt alle Effekt-Slots außer Identify; `0` ist Standard nach Stopp bzw. bei reiner Nähe-Logik.)
 

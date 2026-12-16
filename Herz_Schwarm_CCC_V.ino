@@ -55,8 +55,8 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   9
-#define FW_VERSION_PATCH   0  // 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_VERSION_MINOR   10
+#define FW_VERSION_PATCH   0  // 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
@@ -96,8 +96,6 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 #define FX_BRIGHT   64
 // Glättung der Nähe pro Frame (50 Hz): 0.08 ≈ 250 ms Zeitkonstante
 #define NEAR_SMOOTH 0.08f
-// Glättung des Signals je Peer pro Paket (20 Hz): fängt das RSSI-Rauschen einzelner Pakete ab
-#define PEER_RSSI_SMOOTH 0.2f
 
 // --- BEWEGUNGSSENSOR (QMI8658, I²C) ---
 #define IMU_SDA_PIN   11
@@ -133,9 +131,9 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 
 // --- CCC & SYNC SETTINGS ---
 #define CCC_CHANNEL 13          
-#define PEER_TIMEOUT 4000       // Nach 4 Sek. wird ein verschwundenes Badge gelöscht
-#define MAX_PEERS   25
-#define SYNC_TX_INTERVAL_MS 50  // 20 Hz Sync-Broadcast (Frame-Rate bleibt 50 Hz)
+#include "SwarmRadio.h"
+#define MAX_PEERS BadgeNeighbors::capacity
+static SyncSchedule syncSchedule;
 
 // Schwarm-Takt: heartBeatState ist ein gemeinsamer Phasen-Zähler, 1 Puls = 65536.
 // Empfangene Werte, die vorne liegen, werden übernommen (Max-Regel) → alle Badges
@@ -175,7 +173,7 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 #define TAP_RESEND_MS      1200    // einmal Nachsendung nach dem letzten Burst (jenseits der Weiterleitungs-Sperre)
 #define TAP_BOOT_DELAY_MS  500     // Stand nach dem Boot einmal melden (Funk ist dann bereit)
 #include "TapRelay.h"
-static_assert(TapRelay::capacity == MAX_PEERS, "Tap relay must cover all peers");
+static_assert(TapRelay::capacity <= MAX_PEERS, "Tap deduplication table too small");
 #define TAP_SEEN_SLOTS     MAX_PEERS  // Echo-Unterdrückung für alle erfassten Peers
 #define TAP_SAVE_INTERVAL_MS 30000 // Zählerstand höchstens alle 30 s in den Flash (Verschleiß)
 #define TAP_NVS_NAMESPACE  "hstap"
@@ -226,22 +224,12 @@ SyncPacket txData;
 CRGB leds[NUM_LEDS];
 
 // --- PEER TRACKING ---
-struct PeerTracker {
-    uint8_t mac[6];
-    uint32_t lastSeen;
-    uint8_t ver_major;
-    uint8_t ver_minor;
-    uint8_t ver_rel;
-    uint8_t ver_dbg;
-    uint8_t ver_known;  // 1 = mindestens ein Paket mit Versionsfeldern empfangen
-    float   rssi;       // geglättetes Signal dieses Badges (dBm) — das stärkste bestimmt die Nähe
-};
-PeerTracker seenPeers[MAX_PEERS];
+static BadgeNeighbors neighbors;
 uint8_t uniquePeerCount = 0;
 
 // --- VARIABLEN ---
 // stateMux schützt alles, was OnDataRecv (WiFi-Task, Core 0) schreibt und loop()
-// (Core 1) liest: seenPeers, smoothRSSI, heartBeatState/beatCatchup, fx[], wave*,
+// (Core 1) liest: neighbors, smoothRSSI, heartBeatState/beatCatchup, fx[], wave*,
 // ambient*. loop() kopiert einmal pro Frame unter der Sperre und rendert ohne.
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 float smoothRSSI = -95;
@@ -329,7 +317,7 @@ uint8_t morseLen = 0;
 uint32_t btnDownTime = 0;
 uint32_t lastBtnRelease = 0;
 
-// Primzahl-LUT für 1..26 (MAX_PEERS+1)
+// Primzahl-LUT für 1..26 (ab 17 gilt die Singularität)
 static const bool primeLUT[27] = {
     0,0,1,1,0,1,0,1,0,0,  // 0..9
     0,1,0,1,0,0,0,1,0,1,  // 10..19
@@ -701,40 +689,6 @@ static inline bool isPrimeFast(uint8_t n) {
     return (n < 27) ? primeLUT[n] : false;
 }
 
-// --- PEER TRACKING: lineare Suche ---
-// Bei MAX_PEERS=25 schneller als jeder Hash und ohne Verwaltungs-Zustand,
-// der beim Wiederbelegen freier Slots inkonsistent werden kann. Aufruf unter stateMux.
-static void trackBadge(const uint8_t* mac, float rssi, bool hasVer, uint8_t vmaj, uint8_t vmin,
-                       uint8_t vrel, uint8_t vdbg) {
-    uint32_t now = millis();
-    int slot = -1;
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (seenPeers[i].lastSeen == 0) {
-            if (slot < 0) slot = i;  // erster freier Slot als Fallback
-        } else if (memcmp(seenPeers[i].mac, mac, 6) == 0) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot < 0) return;  // Tabelle voll
-    PeerTracker &p = seenPeers[slot];
-    if (p.lastSeen == 0) {
-        memcpy(p.mac, mac, 6);
-        p.ver_known = 0;
-        p.rssi = rssi;  // neuer Peer: direkt übernehmen
-    } else {
-        p.rssi += (rssi - p.rssi) * PEER_RSSI_SMOOTH;
-    }
-    p.lastSeen = now;
-    if (hasVer) {
-        p.ver_major = vmaj;
-        p.ver_minor = vmin;
-        p.ver_rel = vrel;
-        p.ver_dbg = vdbg;
-        p.ver_known = 1;
-    }
-}
-
 void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingData, int len) {
     if (len < (int)SYNC_PACKET_LEGACY_LEN) return;
     if (*(const uint32_t *)incomingData != MAGIC_ID) return;
@@ -755,7 +709,7 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
     const bool fromStation = hasVer && rx.ver_major == 0;
     if (!fromStation) {
         // Das Signal wird je Peer geführt; loop() nimmt daraus das stärkste (nächstes Badge).
-        trackBadge(recv_info->src_addr, currentRSSI, hasVer, rx.ver_major, rx.ver_minor, rx.ver_rel,
+        neighbors.observe(now, recv_info->src_addr, currentRSSI, hasVer, rx.ver_major, rx.ver_minor, rx.ver_rel,
                    rx.ver_dbg);
     }
 
@@ -1184,18 +1138,8 @@ void loop() {
     now = millis();
 
     // 2. PEER COUNT & TIMEOUT CLEANUP + stärkstes Signal (= nächstes Badge)
-    uniquePeerCount = 0;
-    float nearRSSI = -95.0f;  // kein Peer: ganz „fern“
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (seenPeers[i].lastSeen != 0) {
-            if (now - seenPeers[i].lastSeen > PEER_TIMEOUT) {
-                seenPeers[i].lastSeen = 0;  // lastSeen==0 = Slot frei
-            } else {
-                uniquePeerCount++;
-                if (seenPeers[i].rssi > nearRSSI) nearRSSI = seenPeers[i].rssi;
-            }
-        }
-    }
+    float nearRSSI;
+    uniquePeerCount = neighbors.snapshot(now, nearRSSI);
 
     // 3. NÄHE: weich dem nächsten Badge folgen (nicht dem Mittel über alle — in einer Gruppe
     // ginge die Person direkt neben einem sonst im Durchschnitt unter). Verschwindet der
@@ -1462,16 +1406,10 @@ void loop() {
 
     // 6. SENDEN — während der Welle trägt jedes Paket Wellenstart + eigene Verzögerung
     // (sendSync), damit Nachbarn ihre Verzögerung daraus ableiten bzw. verkürzen.
-    // Gedrosselt auf SYNC_TX_INTERVAL_MS; Effekt-/ID-Wechsel sofort, damit sich
-    // Effekte ohne Verzögerung durch den Schwarm verbreiten.
-    // Der Sendetakt bleibt auf einem festen 50-ms-Raster (lastTx += Intervall statt = now):
-    // 50 ms ist kein Vielfaches der 20-ms-Frames, sonst würde nur alle 60 ms gesendet.
-    static uint32_t lastTx = 0;
+    // Neue Effekte sofort, normale Wiederholungen nach lokaler Nachbarzahl.
     const bool fxChanged = activeMode != txData.mode || activeFxId != txData.virusID;
-    const uint32_t sinceTx = now - lastTx;
-    if (fxChanged || sinceTx >= SYNC_TX_INTERVAL_MS) {
+    if (syncSchedule.due(now, uniquePeerCount, fxChanged, [] { return esp_random(); })) {
         sendSync(activeMode, activeFxId);
-        lastTx = (fxChanged || sinceTx >= 2 * SYNC_TX_INTERVAL_MS) ? now : lastTx + SYNC_TX_INTERVAL_MS;
     }
 
     // 7. OUTPUT
@@ -1487,16 +1425,16 @@ void loop() {
         lastStatusLog = now;
         char line[320];
         int n = snprintf(line, sizeof(line),
-                         "Status | FW %u.%u.%u+debug.%02u | Peers: %d | RSSI: %.1f | Bright: %d | Morse: \"%s\" | remote",
+                         "Status | FW %u.%u.%u+debug.%02u | Peers: %d | Sync: %lu ms | RSSI: %.1f | Bright: %d | Morse: \"%s\" | remote",
                          FW_VERSION_MAJOR, FW_VERSION_MINOR, FW_VERSION_PATCH, FW_DEBUG_BUILD,
-                         uniquePeerCount, rssiSnapshot, currentBright, morseBuf);
+                         uniquePeerCount, (unsigned long)syncSchedule.intervalMs(), rssiSnapshot, currentBright, morseBuf);
         static PeerTracker peerCopy[MAX_PEERS];
         portENTER_CRITICAL(&stateMux);
-        memcpy(peerCopy, seenPeers, sizeof(peerCopy));
+        memcpy(peerCopy, neighbors.entries, sizeof(peerCopy));
         portEXIT_CRITICAL(&stateMux);
         int listed = 0;
         for (int i = 0; i < MAX_PEERS && n < (int)sizeof(line) - 12 && listed < 10; i++) {
-            if (peerCopy[i].lastSeen == 0) continue;
+            if (!peerCopy[i].used) continue;
             if (peerCopy[i].ver_known) {
                 if (peerCopy[i].ver_dbg) {
                     n += snprintf(line + n, sizeof(line) - (size_t)n, " %u.%u.%u+debug.%02u",

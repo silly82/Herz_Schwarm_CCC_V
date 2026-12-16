@@ -1,20 +1,23 @@
 # Todo / Notizen (Projekt Herz-Schwarm)
 
-Stand: 2026-12-16 — Integration 1.9.0. Modulversionen siehe release.json. Gerätetests und Freigabe stehen aus.
+Stand: 2026-12-16 — Entwicklung 1.10.0. Modulversionen siehe release.json. Gerätetests und Freigabe stehen aus.
 
-Geflasht und am Gerät geprüft ist bisher nur der Stand bis Badge 1.5.0 (2 von 12 Badges), Basisstation 0.4.0
-und Bridge 0.4.0. Der Integrationsstand wurde lokal kompiliert und getestet. Die Ergebnisse und Befehle stehen in der [README](README.md). Seit November 2026 gibt es keine CI mehr.
+Geflasht und am Gerät geprüft ist bisher nur der Stand bis Badge 1.5.0 (2 von 12 Badges) und Bridge 0.4.0. Die Ethernet-Basisstation meldete am 16.12.2026 nach OTA und Neustart Version 0.5.0. Der Schwarmtest steht noch aus. Der Integrationsstand wurde lokal kompiliert und getestet. Die Ergebnisse und Befehle stehen in der [README](README.md). Seit November 2026 gibt es keine CI mehr.
 
 ## Offen
+
+- **Skalierung 1.10.0:** Zwei, sechs, sieben und zwölf Badges gemeinsam starten. Debugwerte für Peers und Sync-Intervall mit der Tabelle im README vergleichen. Nach dem Entfernen von Badges den Ablauf der vier Sekunden und die Rückkehr zur höheren Rate prüfen.
+- Mit gemischten Versionen die Reaktion auf Wellen, Stopps und Beat sowie die Phasenabweichung über zehn Minuten messen. Strombedarf und Funkverluste am Gerät protokollieren.
+- Empfänger separat skalieren. Vor dem Anheben der 32er-Grenze den JSON-Puffer der Basisstation, den Stack der Bridge und die serielle Übertragungszeit prüfen. Danach Dashboard und OTA-Gruppen angehen.
+
 
 - Zuerst den Integrationsstand mit zwei Badges testen. Auf der Bridge und Basisstation den Ablauf Welle A, Welle B, verspäteter Stopp A, globaler Stopp prüfen.
 - App ohne aktive Bridge testen. Fehlgeschlagene Befehle dürfen keine erfolgreiche Zustandsänderung vortäuschen.
 - Für das Funk-Update je ein älteres, USB-only und Debug-Image als Negativtest verwenden. Nur ein höheres OTA-Release mit produktiver Konfiguration für den Positivtest freigeben.
 
 
-- **Erst zwei Testgeräte, nach erfolgreicher Prüfung die übrigen Badges per USB auf 1.9.0 flashen** (Stand: 2 von 12 auf 1.5.0, eines auf 1.4.1). Wer das Funk-Update
-  nutzen will, legt vorher `ota_secret.h` an — sonst ist danach wieder USB nötig. Danach Basisstation (OTA) auf
-  0.5.0, Bridge auf 0.6.0 und die App auf dem Pi auf 0.4.0 bringen
+- **Erst zwei Testgeräte, nach erfolgreicher Prüfung die übrigen Badges per USB auf 1.10.0 flashen** (Stand: 2 von 12 auf 1.5.0, eines auf 1.4.1). Wer das Funk-Update
+  nutzen will, legt vorher `ota_secret.h` an — sonst ist danach wieder USB nötig. Danach Bridge auf 0.6.0 und die App auf dem Pi auf 0.4.0 bringen
   (`BADGE_OTA_KEY` in die Env-Datei).
 
 - **Bewegungssensor am Gerät testen** (Badge 1.9.0): Debug-Build flashen, im Log muss
@@ -24,7 +27,7 @@ und Bridge 0.4.0. Der Integrationsstand wurde lokal kompiliert und getestet. Die
   `IMU_SHAKE_G` nachstellen, falls es beim Gehen/Tanzen dauernd oder nie auslöst) und „Herz immer aufrecht"
   einmessen (README → *Bewegungssensor*), dann `IMU_AUTO_ROTATE` einschalten.
 
-- **Funk-Update der Badges am Gerät testen** (Badge 1.9.0 / Bridge 0.6.0 / App 0.4.0). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.9.0 flashen,
+- **Funk-Update der Badges am Gerät testen** (Badge 1.9.0 / Bridge 0.6.0 / App 0.4.0). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.10.0 flashen,
   eine separate Testversion mit höherer Versionsnummer bauen, unter `/badge-update` ablegen und auslösen. Prüfen:
   - beide Badges zeigen blau blinkend → blau füllend → grün und melden sich mit der Testversion zurück;
   - Badge außerhalb der Bridge-Reichweite bekommt den Auslöser über ein anderes Badge;
@@ -34,7 +37,7 @@ und Bridge 0.4.0. Der Integrationsstand wurde lokal kompiliert und getestet. Die
   - mit allen Badges: verkraftet das WLAN 20+ gleichzeitige Downloads (sonst `OTA_JITTER_MS` erhöhen).
 
 - **Ältere Funktionen mit dem aktuellen Stand am Gerät nachprüfen**
-  - Badge 1.5.1-Anteil: Frame-Raster wirklich 50 Hz und Sync 20 Hz, Stationen zählen nicht mehr als Peer
+  - Badge 1.5.1-Anteil: Frame-Raster 50 Hz und Sync bei bis zu fünf Nachbarn 20 Hz, Stationen zählen nicht mehr als Peer
     (Primzahl/Singularität bei laufendem Beat prüfen), Regenbogen-Farbton zwischen Badges synchron.
   - Badge 1.6.0: Helligkeit folgt dem **nächsten** Badge (Glättung `NEAR_SMOOTH`/`PEER_RSSI_SMOOTH` nach
     Gefühl nachstellen), Tempo je Modus fest (normal ~58 BPM, Primzahl ~103, Regenbogen ~123);
