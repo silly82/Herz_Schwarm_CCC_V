@@ -57,7 +57,7 @@
 #define FW_VERSION_MAJOR 1
 #define FW_VERSION_MINOR   13
 #define FW_VERSION_PATCH   0  // 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
-#define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
+#define FW_DEBUG_BUILD     2  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
 #error "FW_DEBUG_BUILD muss zwischen 1 und 99 liegen (zweistelliger Debug-Zähler)."
@@ -1067,6 +1067,11 @@ static void imuPoll(uint32_t now) {
 void setup() {
 #if ENABLE_SERIAL_DEBUG
     Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+    // USB Serial/JTAG: drop debug output if the host stops draining the FIFO.
+    // Waiting for USB here would stall both FastLED and ESP-NOW scheduling.
+    Serial.setTxTimeoutMs(0);
+#endif
     printFwVersionBanner();
 #endif
     pinMode(BUTTON_PIN, INPUT_PULLUP);
