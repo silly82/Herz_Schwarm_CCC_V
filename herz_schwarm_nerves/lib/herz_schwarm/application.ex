@@ -16,6 +16,7 @@ defmodule HerzSchwarm.Application do
         HerzSchwarm.PeerTracker,
         HerzSchwarm.BridgeUpdater,
         HerzSchwarm.BadgeOta,
+        HerzSchwarm.OtaBatch,
         HerzSchwarmWeb.Telemetry,
         HerzSchwarmWeb.Endpoint
       ]

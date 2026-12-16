@@ -1,6 +1,6 @@
 # Nerves-Controller: Entwicklung auf macOS und Betrieb auf dem Raspberry Pi
 
-Entwicklungsstand 1.11.0 mit App 0.7.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
+Entwicklungsstand 1.12.0 mit App 0.8.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
 
 Der Nerves-Controller ist als Nerves-Firmware-Image für **Raspberry Pi 4** angelegt. Dieselbe Code-Basis läuft aber als **normale Elixir/Phoenix-App** — auf dem Mac zum Entwickeln und Testen der Web-UI, auf dem Pi im Betrieb (systemd-Dienst, ohne Nerves-Build, ohne SD-Karten-Image).
 
@@ -656,6 +656,10 @@ Tailwind 4 (`@import "tailwindcss"`, keine `tailwind.config.js`).
    `codesign --force --sign - _build/tailwind-macos-arm64-*` und `mix assets.build` erneut.
 2. **C6 USB-Cable-Reset**: Port-File bleibt erhalten, aber USB-Bus verschwindet
    - **Workaround**: USB-Hub mit eigener Stromversorgung verwenden
+
+## Temporäres Update-WLAN
+
+Für den neuen isolierten Betrieb ab 1.12.0 siehe [OTA.md](ops/OTA.md). Die manuelle WLAN-Konfiguration gilt für den bisherigen Betrieb ohne HERZ_OTA_AP.
 
 ## Pi-App über GitHub aktualisieren (ab 0.6.0)
 

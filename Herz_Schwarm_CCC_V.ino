@@ -55,7 +55,7 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   11
+#define FW_VERSION_MINOR   12
 #define FW_VERSION_PATCH   0  // 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
@@ -480,11 +480,23 @@ static uint32_t otaStartAt = 0;
 // dessen Update fehlgeschlagen ist.
 RTC_NOINIT_ATTR static uint32_t otaFailedId;
 
+// Bei GRP1 ist die STA-MAC Teil der HMAC-Eingabe. Nur das adressierte
+// Badge darf ins WLAN wechseln. Die Bridge transportiert weiter 54 Byte.
+static constexpr uint32_t OTA_GROUP = 0x31505247u;
 static bool otaTagOk(const uint8_t *pkt) {
+    uint32_t marker;
+    memcpy(&marker, pkt + offsetof(SyncPacket, beatCounter), sizeof(marker));
+    uint8_t signedBytes[OTA_SIGNED_LEN + 6];
+    memcpy(signedBytes, pkt, OTA_SIGNED_LEN);
+    memcpy(signedBytes + OTA_SIGNED_LEN, ownMac, 6);
+    const size_t signedLen = marker == OTA_GROUP ? sizeof(signedBytes) : OTA_SIGNED_LEN;
+#ifdef HERZ_PRIVATE_AP
+    if (marker != OTA_GROUP) return false;
+#endif
     uint8_t mac[32];
     const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (info == nullptr) return false;
-    if (mbedtls_md_hmac(info, (const uint8_t *)OTA_KEY, strlen(OTA_KEY), pkt, OTA_SIGNED_LEN, mac) != 0) {
+    if (mbedtls_md_hmac(info, (const uint8_t *)OTA_KEY, strlen(OTA_KEY), signedBytes, signedLen, mac) != 0) {
         return false;
     }
     uint8_t diff = 0;  // ohne vorzeitigen Abbruch vergleichen
@@ -554,6 +566,15 @@ static void otaRun() {
     http.setConnectTimeout(5000);
     http.setTimeout(8000);
     if (!http.begin(client, url)) otaEnd(false, id);
+    if (otaJob.hdr.beatCounter == OTA_GROUP) {
+        uint8_t proof[32];
+        const auto *algo = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+        if (!algo || mbedtls_md_hmac(algo, (const uint8_t *)OTA_KEY, strlen(OTA_KEY),
+                                     otaJob.tag, OTA_TAG_LEN, proof) != 0) otaEnd(false, id);
+        char token[65];
+        for (int i = 0; i < 32; ++i) snprintf(token + 2*i, 3, "%02x", proof[i]);
+        http.addHeader("X-Herz-OTA", token);
+    }
     const int code = http.GET();
     if (code != HTTP_CODE_OK || http.getSize() != (int)size) {
         http.end();
@@ -621,7 +642,7 @@ static void otaPoll(uint32_t now) {
         otaSeenPos = (otaSeenPos + 1) % OTA_SEEN_SLOTS;
         portEXIT_CRITICAL(&stateMux);
         memcpy(otaFwdBuf, pkt, sizeof(otaFwdBuf));
-        otaFwdLeft = OTA_FWD_COUNT;
+        otaFwdLeft = t.hdr.beatCounter == OTA_GROUP ? 0 : OTA_FWD_COUNT;
         otaFwdNext = now;
 
         const bool newer =

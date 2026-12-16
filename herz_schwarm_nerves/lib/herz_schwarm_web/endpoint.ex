@@ -12,6 +12,18 @@ defmodule HerzSchwarmWeb.Endpoint do
     websocket: [connect_info: [:peer_data, session: @session_options]],
     longpoll: [connect_info: [:peer_data, session: @session_options]]
 
+  plug :isolate_ota
+
+  defp isolate_ota(%{remote_ip: {10,42,0,_}} = conn, _) do
+    if HerzSchwarm.OtaBatch.managed?() and conn.request_path != "/firmware/badge.bin" do
+      conn |> Plug.Conn.send_resp(403, "Nur Firmware") |> Plug.Conn.halt()
+    else
+      conn
+    end
+  end
+
+  defp isolate_ota(conn, _), do: conn
+
   plug Plug.Static,
     at: "/",
     from: :herz_schwarm,

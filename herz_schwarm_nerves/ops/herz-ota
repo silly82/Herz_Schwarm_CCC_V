@@ -1,0 +1,44 @@
+#!/bin/bash
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+dir=/run/herz-ota
+case "$1" in
+start)
+    # Nicht in laufende WLAN-Verbindungen oder fremde Netze eingreifen.
+    nmcli -t -f DEVICE,STATE device status | grep -qx 'eth0:connected'
+    test "$(nmcli radio wifi)" = disabled
+    test -z "$(ip -4 route show 10.42.0.0/24)"
+    test -z "$(nmcli -t -f TYPE,AUTOCONNECT connection show | grep '^802-11-wireless:yes$' || true)"
+    nft -f - <<'RULES'
+table inet herz_ota {
+ chain input {
+  type filter hook input priority -10; policy accept;
+  iifname "wlan0" udp dport 67 accept
+  iifname "wlan0" ip saddr 10.42.0.0/24 ip daddr 10.42.0.1 tcp dport 4000 accept
+  iifname "wlan0" drop
+ }
+ chain forward {
+  type filter hook forward priority -10; policy accept;
+  iifname "wlan0" drop
+  oifname "wlan0" drop
+ }
+}
+RULES
+    touch "$dir/owned"
+    nmcli radio wifi on
+    for i in $(seq 1 20); do
+        if nmcli -t -f DEVICE,STATE device status | grep -qx 'wlan0:disconnected'; then break; fi
+        sleep 0.5
+    done
+    nmcli -w 20 connection up id Herz-Schwarm-OTA ifname wlan0
+    ip -4 addr show wlan0 | grep -q '10.42.0.1/24'
+    ;;
+stop)
+    if test -e "$dir/owned"; then
+        nmcli -w 5 connection down id Herz-Schwarm-OTA || true
+        nmcli radio wifi off || rfkill block wifi
+        nft delete table inet herz_ota
+    fi
+    ;;
+esac

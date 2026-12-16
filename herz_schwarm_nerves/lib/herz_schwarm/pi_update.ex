@@ -43,6 +43,7 @@ defmodule HerzSchwarm.PiUpdate do
       not available?(fresh, current) or fresh["item"] != shown["item"] ->
         "Release geändert. Bitte erneut prüfen."
 
+      HerzSchwarm.OtaBatch.status().active -> "Bitte das Badge-Update abwarten."
       HerzSchwarm.BridgeUpdater.state().state == :running ->
         "Bitte das Bridge-Update abwarten."
 

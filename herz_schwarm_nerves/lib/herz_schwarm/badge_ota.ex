@@ -87,7 +87,12 @@ defmodule HerzSchwarm.BadgeOta do
 
   @doc "Ablage-Verzeichnis (Config `:badge_ota_dir`) oder `nil`."
   def store_dir do
-    case Application.get_env(:herz_schwarm, :badge_ota_dir, @default_dir) do
+    default =
+      if HerzSchwarm.OtaBatch.managed?(),
+        do: Path.join(@default_dir, "private"),
+        else: @default_dir
+
+    case Application.get_env(:herz_schwarm, :badge_ota_dir, default) do
       nil -> nil
       dir -> Path.expand(dir)
     end
@@ -232,6 +237,7 @@ defmodule HerzSchwarm.BadgeOta do
            {:ok, meta} <- inspect_image(bin),
            :ok <- File.mkdir_p(state.dir),
            :ok <- File.write(tmp, bin),
+           :ok <- File.chmod(tmp, 0o600),
            :ok <- File.rename(tmp, path) do
         {:ok, Map.put(meta, :path, path)}
       end

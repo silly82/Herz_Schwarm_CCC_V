@@ -31,6 +31,16 @@ hängt neue Versuche bis zum Neuladen an. Protokolle auf anderen Geräten über 
 Die öffentliche GitHub-Kopie und die Markdown-Datei werden nicht automatisch aktualisiert.
 Für reine UI-Änderungen den Workflow „Web-Flasher aktualisieren“ starten.
 
+### Privates OTA-WLAN · Badge 1.12.0 und Pi-App 0.8.0
+
+Der Pi bleibt über Ethernet erreichbar. Unter /badge-update den privaten OTA-Build
+hochladen und „WLAN starten und Badges aktualisieren“ wählen. Der Hotspot läuft
+nur während des Updates und höchstens zehn Minuten. [Einrichtung und Grenzen](herz_schwarm_nerves/ops/OTA.md).
+
+**Einmalig per USB** auf jedem Badge den privaten Build ab 1.12.0 installieren.
+Öffentliche Builds auf GitHub enthalten keine Zugangsdaten. Ein erneuter Flash
+über die öffentliche Seite entfernt OTA. Updates erfordern eine höhere Versionsnummer.
+
 ### Wellenabstand ab Badge 1.11.0 und Pi-App 0.7.0
 
 Im Pi-Dashboard den Abstand einstellen und danach die Welle starten. Bei laufender Welle
@@ -456,12 +466,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.11.0 (Entwicklung).
+**Aktueller Stand:** 1.12.0 (Entwicklung).
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.12.0 | Temporäres Update-WLAN, adressierte Gruppen und Download-Nachweis. |
 | 1.11.0 | Fünf Abstandsprofile für die Welle im Pi-Dashboard. |
 | 1.10.0 | Adaptive Senderate und 128 lokale Nachbarn. Hardwaretests offen. |
 | 1.9.0 | Gemeinsames Paketformat, getrennte OTA- und USB-Buildkennungen, Tap-Relay für 25 Absender. |
@@ -498,10 +509,10 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.11.0 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.12.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.7.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.8.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).

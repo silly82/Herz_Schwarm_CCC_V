@@ -158,7 +158,11 @@ defmodule HerzSchwarmWeb.BridgeUpdateLive do
     results =
       consume_uploaded_entries(socket, :firmware, fn %{path: path}, _entry ->
         # begin_update liest die Datei synchron; der Upload-Tempfile wird erst danach geloescht
-        {:ok, BridgeUpdater.begin_update(path)}
+        if HerzSchwarm.OtaBatch.status().active do
+          {:ok, {:error, :badge_update_running}}
+        else
+          {:ok, BridgeUpdater.begin_update(path)}
+        end
       end)
 
     case results do

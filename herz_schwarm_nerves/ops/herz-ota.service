@@ -1,0 +1,17 @@
+[Unit]
+Description=Temporary isolated Herz-Schwarm badge Wi-Fi
+After=NetworkManager.service herz-schwarm.service
+BindsTo=herz-schwarm.service
+Requires=NetworkManager.service
+
+[Service]
+Type=exec
+RuntimeDirectory=herz-ota
+ExecStartPre=/usr/local/libexec/herz-ota start
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --bind-interfaces --interface=wlan0 --except-interface=lo --dhcp-range=10.42.0.10,10.42.0.249,2m --dhcp-option=3 --dhcp-option=6 --dhcp-leasefile=/run/herz-ota/leases --no-hosts --no-resolv
+ExecStartPost=/bin/sleep 1
+ExecStopPost=/usr/local/libexec/herz-ota stop
+RuntimeMaxSec=600
+TimeoutStartSec=45
+TimeoutStopSec=15
+Restart=no
