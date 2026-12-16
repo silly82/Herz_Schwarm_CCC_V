@@ -470,13 +470,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.13.0 (Entwicklung). Letzte stabile Version 1.12.1.
+**Aktueller Stand:** 1.13.0 (stabil).
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
-| 1.13.0 | Automatische Herzausrichtung mit Schalter in der Pi-App 0.9.0. |
+| 1.13.0 | Automatische Herzausrichtung mit Schalter in der Pi-App 0.9.1. USB-Debugausgabe blockiert die Animation nicht mehr. [Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1130). |
 | 1.12.1 | [OTA-Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1121) mit zwei und danach sieben Badges erfolgreich. |
 | 1.12.0 | Temporäres Update-WLAN, adressierte Gruppen und Download-Nachweis. |
 | 1.11.0 | Fünf Abstandsprofile für die Welle im Pi-Dashboard. |
@@ -518,7 +518,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 | Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.13.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.9.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.9.1 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).

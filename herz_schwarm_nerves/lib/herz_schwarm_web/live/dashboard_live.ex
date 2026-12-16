@@ -250,9 +250,11 @@ defmodule HerzSchwarmWeb.DashboardLive do
             phx-click="rotation"
             phx-value-enabled={to_string(!@auto_rotate)}
             disabled={!@bridge_connected}
-            class={"btn w-full #{if @auto_rotate, do: "btn-effect", else: "btn-stop"}"}
+            class="btn rotation-switch"
           >
-            Herz immer aufrecht · {if @auto_rotate, do: "Ein", else: "Aus"}
+            <span>Herz immer aufrecht</span>
+            <span>{if @auto_rotate, do: "Ein", else: "Aus"}</span>
+            <span class="rotation-track" aria-hidden="true"></span>
           </button>
           <p class="text-sm mt-2 mb-4">
             Sollwert für Badges ab 1.13.0 · Ohne Pi-Signal nach 45 s wieder automatisch.

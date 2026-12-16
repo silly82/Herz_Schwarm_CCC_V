@@ -34,6 +34,8 @@ defmodule HerzSchwarmWeb.DashboardLiveTest do
     html = dashboard_html()
     assert html =~ ~s(id="heart-rotation")
     assert html =~ ~s(role="switch")
+    assert html =~ ~s(class="rotation-track")
+    assert html =~ "aria-checked="
     assert html =~ ~s(phx-click="rotation")
   end
 

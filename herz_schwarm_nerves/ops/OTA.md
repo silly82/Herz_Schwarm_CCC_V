@@ -76,3 +76,15 @@ einem Lauf. Größere Gruppen und ein Schwarm mit 512 Geräten bleiben ungeteste
 
 Der öffentliche USB-Build im Web-Flasher enthält keine privaten OTA-Zugangsdaten.
 Für weitere Funk-Updates den privaten Build beibehalten.
+
+## Praxistest 1.13.0
+
+Am 16. Dezember 2026 bestätigten Pi-App und Ethernet-Basis alle neun Badges
+auf 1.13.0 ohne Debug-Ausgabe. Acht Geräte erhielten den privaten Build
+gemeinsam per OTA von 1.12.1. Das USB-Testgerät mit MAC-Endung 29:64
+wechselte von 1.13.0+debug.02 direkt per USB, weil OTA eine höhere
+Versionsnummer verlangt. Der Hotspot schaltete sich automatisch ab.
+
+Die automatische Ausrichtung wurde am USB-Badge in vier Lagen geprüft.
+Der Dashboard-Schalter zeigt den Sollwert für den Schwarm an.
+Eine Empfangsbestätigung für die Ausrichtung pro Gerät gibt es nicht.
