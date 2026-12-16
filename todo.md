@@ -1,6 +1,6 @@
 # Todo / Notizen (Projekt Herz-Schwarm)
 
-Stand: 2026-11-12 — Badge 1.8.0, Basisstation 0.4.2, Bridge 0.5.0, Nerves-App 0.3.0, Flash-Tooling 0.2.1 (Versionen aller Module: README → *Versionen aller Module*).
+Stand: 2026-12-15 — Badge 1.8.1, Basisstation 0.4.2, Bridge 0.5.0, Nerves-App 0.3.0, Flash-Tooling 0.2.1 (Versionen aller Module: README → *Versionen aller Module*).
 
 Geflasht und am Gerät geprüft ist bisher nur der Stand bis Badge 1.5.0 (2 von 12 Badges), Basisstation 0.4.0
 und Bridge 0.4.0. Alles danach (Badge 1.5.1–1.8.0, Basisstation/Bridge 0.4.1–0.5.0) ist kompiliert, die
@@ -8,12 +8,12 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
 
 ## Offen
 
-- **Alle Badges per USB auf 1.8.0 flashen** (Stand: 2 von 12 auf 1.5.0, eines auf 1.4.1). Wer das Funk-Update
+- **Erst zwei Testgeräte, nach erfolgreicher Prüfung die übrigen Badges per USB auf 1.8.1 flashen** (Stand: 2 von 12 auf 1.5.0, eines auf 1.4.1). Wer das Funk-Update
   nutzen will, legt vorher `ota_secret.h` an — sonst ist danach wieder USB nötig. Danach Basisstation (OTA) auf
   0.4.2, Bridge (USB oder `/bridge-update`) auf 0.5.0 und die App auf dem Pi auf 0.3.0 bringen
   (`BADGE_OTA_KEY` in die Env-Datei).
 
-- **Bewegungssensor am Gerät testen** (Badge 1.8.0, bisher nur kompiliert): Debug-Build flashen, im Log muss
+- **Bewegungssensor am Gerät testen** (Badge 1.8.1): Debug-Build flashen, im Log muss
   `[IMU] QMI8658 gefunden, aktiv` und danach alle 2 s eine Zeile mit `|a|` nahe 1.00 erscheinen. Steht dort
   „Werte unplausibel" oder gar nichts, stimmen Register/Messbereich nicht mit den Annahmen im Sketch überein
   (dann bleibt der Sensor aus, das Badge läuft normal). Danach: Schütteln → Herzflattern (Schwelle
@@ -21,9 +21,9 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   einmessen (README → *Bewegungssensor*), dann `IMU_AUTO_ROTATE` einschalten.
 
 - **Funk-Update der Badges am Gerät testen** (Badge 1.7.0 / Bridge 0.5.0 / App 0.3.0; bisher nur kompiliert
-  und in der CI geprüft). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.8.0 flashen,
-  Version im Sketch auf 1.8.1 erhöhen und bauen, `.bin` unter `/badge-update` ablegen, auslösen. Prüfen:
-  - beide Badges zeigen blau blinkend → blau füllend → grün und melden sich mit 1.8.1 zurück;
+  und in der CI geprüft). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.8.1 flashen,
+  eine separate Testversion mit höherer Versionsnummer bauen, unter `/badge-update` ablegen und auslösen. Prüfen:
+  - beide Badges zeigen blau blinkend → blau füllend → grün und melden sich mit der Testversion zurück;
   - Badge außerhalb der Bridge-Reichweite bekommt den Auslöser über ein anderes Badge;
   - WLAN aus → rot, Neustart, altes Verhalten, derselbe Auslöser wird nicht erneut versucht;
   - falscher `BADGE_OTA_KEY` in der App → kein Badge reagiert;
@@ -52,8 +52,12 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   danach 1000 ms Sperre); dieselbe Welle (gleiche `virusID`) zündet danach nicht wieder, ein neuer Start
   (neue `virusID`) läuft normal an.
 - **Tap-Counter im Feld testen:** Kette Badge-Zähler → SyncPacket → Bridge-Event `tap` (nur bei neuem Maximum)
-  → Dashboard-Karte. Besonders das Verhalten nach Badge-Neustart prüfen: Zähler startet bei 0, die App
-  ignoriert Werte unter dem bisherigen Maximum, bis der Badge wieder darüber liegt.
+  → Dashboard-Karte. Nach Neustart muss das Badge den letzten gespeicherten Stand laden. Bei Stromausfall
+  können Taps seit der letzten Sicherung fehlen. Die App ignoriert Werte bis zum bisherigen Maximum.
+  - Acht Absender über ein Relay gleichzeitig tippen lassen und nach dem Senden die Endstände vergleichen.
+    Bei voller Warteschlange einen neunten Absender nach Freiwerden eines Platzes erneut senden lassen.
+  - Direkt nach einem Tap vor Ablauf der 30 s ein OTA starten. Der erste Tap nach Neustart muss zählen.
+  - NVS-Schreibfehler simulieren. Nach 30 s muss genau ein weiterer Speicherversuch für OTA erfolgen. Bei Erfolg startet das Update. Bei erneutem Fehler muss das Badge den Auftrag abbrechen und im Schwarm bleiben.
 - **Farbprüfung Rot/Blau:** LED-Farbordnung ist jetzt RGB — an allen Badges prüfen, dass Rot und Blau
   korrekt erscheinen.
 - **Nerves-App** (`herz_schwarm_nerves/`, Details in `MAC_SETUP.md` → *Bekannte Bugs*):
@@ -66,7 +70,7 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   (Update-Seite zeigt Fehler/ungeklärten Zustand) und „Verbindungsabbruch“ (30-s-Idle-Timeout in der Bridge,
   danach sind Effekte wieder möglich).
 - **Morse-Easter-Eggs:** bisher nur `-.-.` (Virus). Ideen: `...` → Regenbogen, `.-..` → Welle.
-- **Git-Tag setzen:** letzter Tag ist `v1.4.0.0`; 1.4.1 bis 1.8.0 sind ungetaggt (`scripts/version.sh tag`,
+- **Git-Tag setzen:** letzter Tag ist `v1.4.0.0`; 1.4.1 bis 1.8.1 sind ungetaggt (`scripts/version.sh tag`,
   sinnvoll nach dem Test am Gerät).
 - **Flash-TUI 0.2.1 mit Badges testen:** unter Windows (`COMx`) und macOS je einmal flashen; dabei „gleichzeitig
   flashen“ (Taste `6`) mit 3–4 Boards an einem Hub prüfen. Bisher nur Tests, Menü und Kompilieren geprüft.

@@ -33,12 +33,12 @@ def test_firmware_string_release():
 
 
 def test_firmware_string_debug():
-    assert firmware_string((1, 2, 3, 5), debug=True) == "1.2.05+debug"
+    assert firmware_string((1, 2, 3, 5), debug=True) == "1.2.3+debug.05"
 
 
 def test_firmware_string_debug_zero_build():
-    # debug=0 build → "1.2.00+debug"
-    assert firmware_string((1, 2, 0, 0), debug=True) == "1.2.00+debug"
+    # debug=0 build → "1.2.0+debug.00"
+    assert firmware_string((1, 2, 0, 0), debug=True) == "1.2.0+debug.00"
 
 
 def test_firmware_string_release_with_patch_zero():

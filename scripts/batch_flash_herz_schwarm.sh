@@ -76,7 +76,7 @@ if [[ -z "${FWMAJ}" || -z "${FWMIN}" || -z "${FWPAT}" || -z "${FWDG}" ]]; then
 fi
 
 if (( USE_DEBUG )); then
-  FIRMWARE_STR="${FWMAJ}.${FWMIN}.$(printf '%02d' "$((10#${FWDG}))")+debug"
+  FIRMWARE_STR="${FWMAJ}.${FWMIN}.${FWPAT}+debug.$(printf '%02d' "$((10#${FWDG}))")"
   BOARD_OPT=(--board-options CDCOnBoot=cdc)
   EXTRA_FLAGS=(--build-property "compiler.cpp.extra_flags=-DENABLE_SERIAL_DEBUG=1")
 else

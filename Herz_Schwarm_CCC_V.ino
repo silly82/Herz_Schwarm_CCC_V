@@ -42,7 +42,7 @@
  * Primzahl/Singularität, Morse-Virus, optional Serial-Debug).
  *
  * Release-Build (ENABLE_SERIAL_DEBUG=0): Anzeige MAJOR.MINOR.PATCH
- * Debug-Build (ENABLE_SERIAL_DEBUG=1):    Anzeige MAJOR.MINOR.DD — DD zweistellig 01…99
+ * Debug-Build (ENABLE_SERIAL_DEBUG=1):    Anzeige MAJOR.MINOR.PATCH+debug.DD — DD zweistellig 01…99
  *
  * Versionsschema A.B.C.D (siehe README "Firmware-Version"):
  *   A = MAJOR: nur auf speziellen Wunsch (Breaking Change / Architektur-Wechsel)
@@ -55,8 +55,8 @@
  */
 #define FW_VERSION_MAJOR 1
 #define FW_VERSION_MINOR   8
-#define FW_VERSION_PATCH   0  // 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
-#define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
+#define FW_VERSION_PATCH   1  // 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_DEBUG_BUILD     2  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
 #error "FW_DEBUG_BUILD muss zwischen 1 und 99 liegen (zweistelliger Debug-Zähler)."
@@ -176,10 +176,8 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 #define TAP_SEND_GAP_MS    60      // … im Abstand von ~60 ms (nicht blockierend, aus loop())
 #define TAP_RESEND_MS      1200    // einmal Nachsendung nach dem letzten Burst (jenseits der Weiterleitungs-Sperre)
 #define TAP_BOOT_DELAY_MS  500     // Stand nach dem Boot einmal melden (Funk ist dann bereit)
-#define TAP_FWD_COUNT      3       // fremde Tap-Pakete: max. so oft weiterleiten …
-#define TAP_FWD_GAP_MS     60      // … im Abstand von ~60 ms
-#define TAP_FWD_LOCK_MS    1000    // danach keine neue Weiterleitung (kein Echo-Sturm)
-#define TAP_SEEN_SLOTS     8       // Dedup-Tabelle: höchster Stand je Absender-MAC, ältester Eintrag fliegt raus
+#include "TapRelay.h"
+#define TAP_SEEN_SLOTS     MAX_PEERS  // Echo-Unterdrückung für alle erfassten Peers
 #define TAP_SAVE_INTERVAL_MS 30000 // Zählerstand höchstens alle 30 s in den Flash (Verschleiß)
 #define TAP_NVS_NAMESPACE  "hstap"
 #define TAP_NVS_KEY        "cnt"
@@ -325,12 +323,7 @@ struct TapSeen {
     bool     used;
 };
 static TapSeen  tapSeen[TAP_SEEN_SLOTS];
-static uint8_t  tapFwdLeft = 0;        // noch zu sendende Weiterleitungen
-static uint32_t tapFwdNext = 0;
-static uint8_t  tapFwdMac[6];          // Ursprungs-MAC des weiterzuleitenden Pakets
-static uint32_t tapFwdCount = 0;
-static uint32_t tapFwdLastSent = 0;
-static bool     tapFwdLockActive = false;
+static TapRelay tapRelay;
 // Eigener Tap-Zähler: nur loop() (Core 1) liest/schreibt → kein Mutex nötig
 static uint32_t tapCount = 0;
 static bool     tapDirty = false;      // seit dem letzten Speichern geändert
@@ -363,8 +356,8 @@ CRGB heartColor = CRGB(255, 0, 150); // Cyber-Pink
 
 #if ENABLE_SERIAL_DEBUG
 static void printFwVersionBanner() {
-    Serial.printf("Herz-Schwarm FW %u.%u.%02u+debug (RSSI/Morse/Peers siehe Log)\n",
-                  FW_VERSION_MAJOR, FW_VERSION_MINOR, FW_DEBUG_BUILD);
+    Serial.printf("Herz-Schwarm FW %u.%u.%u+debug.%02u (RSSI/Morse/Peers siehe Log)\n",
+                  FW_VERSION_MAJOR, FW_VERSION_MINOR, FW_VERSION_PATCH, FW_DEBUG_BUILD);
 }
 #endif
 
@@ -430,8 +423,7 @@ static void sendTap(const uint8_t *origin, uint32_t count) {
 
 // Fremdes Tap-Paket aufnehmen. Aufruf unter stateMux. Nur ein höherer Stand als der zur MAC
 // bekannte wird übernommen und (begrenzt) weitergeleitet; gesendet wird in loop().
-// Ist die Weiterleitung gerade belegt/gesperrt, bleibt die Tabelle unverändert: ein späteres
-// Paket (Nachsendung, nächster Tap — der Zähler ist kumulativ) wird dann noch weitergeleitet.
+// Bei voller Warteschlange bleibt die Nachsendung für neue MACs zulässig.
 static void tapOnReceive(const uint8_t *origin, uint32_t count, uint32_t now) {
     int slot = -1, oldest = 0;
     for (int i = 0; i < TAP_SEEN_SLOTS; i++) {
@@ -448,29 +440,25 @@ static void tapOnReceive(const uint8_t *origin, uint32_t count, uint32_t now) {
     if (known && count <= tapSeen[slot].count) return;  // nichts Neues (Wiederholung/Echo)
     if (slot < 0) slot = oldest;                         // Tabelle voll: ältesten Eintrag ersetzen
 
-    if (tapFwdLeft > 0 && memcmp(tapFwdMac, origin, 6) == 0) {
-        tapFwdCount = count;  // gleiche MAC noch in Weiterleitung: neuesten Stand mitnehmen
-    } else if (tapFwdLeft == 0 && !(tapFwdLockActive && now - tapFwdLastSent < TAP_FWD_LOCK_MS)) {
-        memcpy(tapFwdMac, origin, 6);
-        tapFwdCount = count;
-        tapFwdLeft = TAP_FWD_COUNT;
-        tapFwdNext = now;
-    } else {
-        return;  // belegt oder gesperrt: Tabelle nicht ändern, später erneut versuchen
-    }
+    if (!tapRelay.enqueue(origin, count)) return;
     memcpy(tapSeen[slot].mac, origin, 6);
     tapSeen[slot].count = count;
     tapSeen[slot].stamp = now;
     tapSeen[slot].used = true;
 }
 
-// Zählerstand sichern: Fehler dürfen den Betrieb nicht stören (dann wird übersprungen).
-static void tapSave() {
+// Bei Fehler bleibt der Stand für den nächsten Versuch vorgemerkt.
+static bool tapSave() {
+    if (!tapDirty) return true;
     Preferences prefs;
     if (prefs.begin(TAP_NVS_NAMESPACE, false)) {
-        prefs.putUInt(TAP_NVS_KEY, tapCount);
+        tapDirty = prefs.putUInt(TAP_NVS_KEY, tapCount) != sizeof(tapCount);
         prefs.end();
     }
+#if ENABLE_SERIAL_DEBUG
+    if (tapDirty) Serial.println("[TAP] Speichern fehlgeschlagen, erneuter Versuch in 30 s");
+#endif
+    return !tapDirty;
 }
 
 // ===================== FUNK-UPDATE (OTA über WLAN, Modus 13) =====================
@@ -632,6 +620,7 @@ static void otaRun() {
 
 // Einmal pro Frame aus loop(): abgelegten Auslöser prüfen, weiterleiten, ggf. Update starten.
 static void otaPoll(uint32_t now) {
+    static bool saveRetry = false;
     uint8_t pkt[sizeof(OtaTrigger)];
     bool have = false;
     portENTER_CRITICAL(&stateMux);
@@ -661,6 +650,7 @@ static void otaPoll(uint32_t now) {
             : t.ver[2] > FW_VERSION_PATCH;
         if (!otaWaiting && newer && t.size > 0 && t.hdr.virusID != otaFailedId) {
             otaJob = t;
+            saveRetry = false;
             otaWaiting = true;
             otaStartAt = now + OTA_MIN_DELAY_MS + (esp_random() % OTA_JITTER_MS);
 #if ENABLE_SERIAL_DEBUG
@@ -676,7 +666,22 @@ static void otaPoll(uint32_t now) {
             otaFwdNext = now + OTA_FWD_GAP_MS;
         }
     } else if (otaWaiting && (int32_t)(now - otaStartAt) >= 0) {
-        otaRun();
+        // Vor dem Neustart sichern. Bei NVS-Fehler weiter im Schwarm bleiben.
+        if (tapSave()) {
+            otaRun();
+        } else {
+            // Einmal nachholen, dann den Auftrag für neue Auslöser freigeben.
+            if (saveRetry) {
+                otaWaiting = false;
+#if ENABLE_SERIAL_DEBUG
+                Serial.println("[OTA] Update wegen Speicherfehler abgebrochen");
+#endif
+            } else {
+                saveRetry = true;
+                otaStartAt = now + TAP_SAVE_INTERVAL_MS;
+            }
+            tapLastSave = now;
+        }
     }
 }
 #endif  // OTA_ENABLED
@@ -1306,30 +1311,19 @@ void loop() {
         uint32_t fwdCount = 0;
         portENTER_CRITICAL(&stateMux);
         const uint32_t t = millis();
-        if (tapFwdLeft > 0 && (int32_t)(t - tapFwdNext) >= 0) {
-            fwdNow = true;
-            memcpy(fwdMac, tapFwdMac, 6);
-            fwdCount = tapFwdCount;
-            tapFwdLeft--;
-            tapFwdNext = t + TAP_FWD_GAP_MS;
-            if (tapFwdLeft == 0) {  // letzte Sendung: ab jetzt TAP_FWD_LOCK_MS Sperre
-                tapFwdLastSent = t;
-                tapFwdLockActive = true;
-            }
-        }
+        fwdNow = tapRelay.take(t, fwdMac, fwdCount);
         portEXIT_CRITICAL(&stateMux);
         if (fwdNow) sendTap(fwdMac, fwdCount);
     }
+#if OTA_ENABLED
+    otaPoll(now);  // kehrt nicht zurück, sobald ein angenommenes Update startet
+#endif
     // Zählerstand gedrosselt sichern (höchstens alle 30 s, nur bei Änderung)
     if (tapDirty && now - tapLastSave >= TAP_SAVE_INTERVAL_MS) {
-        tapDirty = false;
         tapLastSave = now;
         tapSave();
     }
 
-#if OTA_ENABLED
-    otaPoll(now);  // kehrt nicht zurück, sobald ein angenommenes Update startet
-#endif
 #if ENABLE_IMU
     imuPoll(now);
 #endif
@@ -1504,10 +1498,10 @@ void loop() {
     static uint32_t lastStatusLog = 0;
     if (now - lastStatusLog >= 2000) {
         lastStatusLog = now;
-        char line[200];
+        char line[320];
         int n = snprintf(line, sizeof(line),
-                         "Status | FW %u.%u.%02u+debug | Peers: %d | RSSI: %.1f | Bright: %d | Morse: \"%s\" | remote",
-                         FW_VERSION_MAJOR, FW_VERSION_MINOR, FW_DEBUG_BUILD,
+                         "Status | FW %u.%u.%u+debug.%02u | Peers: %d | RSSI: %.1f | Bright: %d | Morse: \"%s\" | remote",
+                         FW_VERSION_MAJOR, FW_VERSION_MINOR, FW_VERSION_PATCH, FW_DEBUG_BUILD,
                          uniquePeerCount, rssiSnapshot, currentBright, morseBuf);
         static PeerTracker peerCopy[MAX_PEERS];
         portENTER_CRITICAL(&stateMux);
@@ -1518,8 +1512,8 @@ void loop() {
             if (peerCopy[i].lastSeen == 0) continue;
             if (peerCopy[i].ver_known) {
                 if (peerCopy[i].ver_dbg) {
-                    n += snprintf(line + n, sizeof(line) - (size_t)n, " %u.%u.%02u+",
-                                  peerCopy[i].ver_major, peerCopy[i].ver_minor, peerCopy[i].ver_dbg);
+                    n += snprintf(line + n, sizeof(line) - (size_t)n, " %u.%u.%u+debug.%02u",
+                                  peerCopy[i].ver_major, peerCopy[i].ver_minor, peerCopy[i].ver_rel, peerCopy[i].ver_dbg);
                 } else {
                     n += snprintf(line + n, sizeof(line) - (size_t)n, " %u.%u.%u",
                                   peerCopy[i].ver_major, peerCopy[i].ver_minor, peerCopy[i].ver_rel);

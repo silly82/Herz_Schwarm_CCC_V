@@ -799,8 +799,8 @@ static void handleApiPeersTable() {
         if (p.ver_known) {
             if (p.ver_dbg) {
                 o += snprintf(json + o, sizeof(json) - o,
-                              "\",\"rssi\":%d,\"fw\":\"%u.%u.%02u+\",\"age_ms\":%lu,\"taps\":%lu}",
-                              p.rssi, p.ver_major, p.ver_minor, p.ver_dbg,
+                              "\",\"rssi\":%d,\"fw\":\"%u.%u.%u+debug.%02u\",\"age_ms\":%lu,\"taps\":%lu}",
+                              p.rssi, p.ver_major, p.ver_minor, p.ver_rel, p.ver_dbg,
                               (unsigned long)age, (unsigned long)p.taps);
             } else {
                 o += snprintf(json + o, sizeof(json) - o,

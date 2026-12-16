@@ -58,11 +58,11 @@ def firmware_string(version: Tuple[int, int, int, int], debug: bool) -> str:
     """Format a version tuple for display (ohne D, das nur in Git-Tags lebt).
 
     - release (debug=False): "M.N.P"
-    - debug (debug=True):    "M.N.DD+debug"  (DD = zero-padded debug build)
+    - debug (debug=True):    "M.N.P+debug.DD"  (DD = zero-padded debug build)
     """
     major, minor, patch, dbg = version
     if debug:
-        return f"{major}.{minor}.{dbg:02d}+debug"
+        return f"{major}.{minor}.{patch}+debug.{dbg:02d}"
     return f"{major}.{minor}.{patch}"
 
 
