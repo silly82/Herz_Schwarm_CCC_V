@@ -21,6 +21,16 @@ Die Seite zeigt den zuletzt veröffentlichten Build. Für eine neue Veröffentli
 Bei Entwicklungsständen etwa v1.10.0-rc.1 verwenden. Erst nach erfolgreichem Build und Release wird Pages aktualisiert.
 
 
+#### MAC-Tabelle beim USB-Flashen
+
+Vor dem Schreiben die ausgelesene Chip-MAC und die Platine prüfen. Die Tabelle im Browser
+zeigt je MAC den letzten erfolgreichen Build und das letzte Ergebnis. Ein Fehler beim
+Schreiben überschreibt den letzten Erfolg nicht. Abbruch vor dem Schreiben erzeugt keinen Eintrag.
+„CSV importieren“ liest firmware_update_log.csv einmalig. „CSV verbinden“ liest die Datei und
+hängt neue Versuche bis zum Neuladen an. Protokolle auf anderen Geräten über CSV übertragen.
+Die öffentliche GitHub-Kopie und die Markdown-Datei werden nicht automatisch aktualisiert.
+Für reine UI-Änderungen den Workflow „Web-Flasher aktualisieren“ starten.
+
 ### USB-Bridge 0.7.0 und Dashboard 0.5.0
 
 Die Bridge hält bis zu 512 Stationen. Die App fragt alle fünf Sekunden mit

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parse,merge,inventory,csv,flash,timestamp} from '../web/ledger.mjs';
+const rows=parse(readFileSync('firmware_update_log.csv','utf8'));
+console.log('History:',rows.length,'Devices:',inventory(rows).length);
+assert.deepEqual(merge(rows,rows),merge(rows));
+assert.deepEqual(parse(csv(rows)),rows);
+assert.throws(()=>parse('not a log'));
+const mac='AA:BB:CC:DD:EE:FF';
+const results=[];
+const loader={chip:{CHIP_NAME:'ESP32-S3',readMac:async()=>mac.toLowerCase()},
+  main:async()=>{},writeFlash:async o=>assert.equal(o.compress,true)};
+const opts={confirm:m=>m===mac,record:async (m,r)=>results.push([timestamp(),r==='ok'?'1.0':'2.0','WebSerial/Badge',r,m])};
+await flash(loader,[],{...opts,confirm:()=>false});
+assert.equal(results.length,0);
+await flash(loader,[],opts);
+loader.writeFlash=async()=>{throw Error('verification failed')};
+await assert.rejects(flash(loader,[],opts),/verification/);
+loader.chip.CHIP_NAME='ESP32-C3';
+await assert.rejects(flash(loader,[],opts),/kein ESP32-S3/);
+assert.equal(results.length,2);
+const devices=inventory(parse(csv(results)));
+assert.equal(devices.length,1);
+assert.equal(devices[0].fw,'1.0');
+assert.equal(devices[0].result,'upload_failed');
+console.log('OK');

@@ -17,9 +17,11 @@ button{font:inherit;font-weight:700;color:#171118;background:#ff778b;border:0;bo
 button:hover{background:#ff9dac}article+article button{background:#91e6d6}article+article button:hover{background:#b5f9ed}
 button:disabled{opacity:.45;cursor:wait}small{display:block;color:#d3d1dd}aside{border-left:3px solid #ffbd74;background:#302721;color:#ffdbbc;padding:14px 18px;margin:20px 0;border-radius:0 12px 12px 0}
 footer{padding:20px 0;line-height:1.8}summary{cursor:pointer;font-weight:600}details{padding:14px 0}#msg{color:#ffcb92}
+section{padding:22px 0;border-top:1px solid #444}section button,label{display:inline-block;width:auto;color:#fff;background:#30313c;padding:9px 13px;border-radius:9px;font-size:14px;cursor:pointer;margin:3px}
+section button:hover,label:hover{background:#434355}table{width:100%;text-align:left;font-size:14px;white-space:nowrap;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #34343e}td:first-child{font-family:monospace;color:#91e6d6}th{position:sticky;top:0;background:#1b1c24}
 </style>
 <main>
-<header><span><b>♥</b> HERZ-SCHWARM / USB</span><a href="https://github.com/silly82/Herz_Schwarm_CCC_V/releases/tag/{{tag}}">{{tag}} ↗</a></header>
+<header><span><b>♥</b> HERZ-SCHWARM / USB</span><a id="tag" href="https://github.com/silly82/Herz_Schwarm_CCC_V/releases/tag/{{tag}}">{{tag}} ↗</a></header>
 <div class="hero"><div><h1>Firmware flashen</h1><p>ESP32-S3 per USB-Datenkabel verbinden.<br>Gerät wählen und den seriellen Port in Chrome freigeben.</p></div>
 <svg viewBox="0 0 80 80" aria-hidden="true"><defs><pattern id="pixel" width="10" height="10" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="8" height="8" rx="2" fill="#ff526e"/></pattern></defs><path fill="url(#pixel)" d="M10 10h20v10h20V10h20v10h10v30H70v10H60v10H50v10H30V70H20V60H10V50H0V20h10Z"/></svg></div>
 <aside>Vor dem Flashen Einstellungen sichern. Beide Geräte nutzen denselben Chip. Prüfe die Platine selbst, da Chrome die Gerätefunktion nicht erkennen kann.</aside>
@@ -29,29 +31,27 @@ footer{padding:20px 0;line-height:1.8}summary{cursor:pointer;font-weight:600}det
 <article><div class="row"><h2>Herz-Badge</h2><code>{{badge}}</code></div>
 <small>Waveshare ESP32-S3 · 8 × 8 LED-Matrix</small>
 <p>Für den Schwarm mit adaptiver Synchronisation. Dieser öffentliche Build entfernt die WLAN-Update-Funktion. Danach ist für Updates wieder USB nötig.</p>
-<esp-web-install-button manifest="badge.json"><button disabled slot="activate">Badge verbinden</button></esp-web-install-button>
+<button disabled data-role="badge">Badge verbinden</button>
 </article>
 <article><div class="row"><h2>USB-Bridge</h2><code>{{bridge}}</code></div>
 <small>ESP32-S3 · USB CDC · min_spiffs</small>
 <p>Verbindet bis zu 512 Stationseinträge mit dem Pi. Vorher vom Pi trennen. Für C3, C6 und Ethernet-Basisstation ist dieser Build ungeeignet.</p>
-<esp-web-install-button manifest="bridge.json"><button disabled slot="activate">Bridge verbinden</button></esp-web-install-button>
+<button disabled data-role="bridge">Bridge verbinden</button>
 </article>
 </div>
 <details><summary>Kein Port sichtbar?</summary><p>Arduino-Monitor und andere serielle Programme schließen. Datenkabel prüfen. Falls nötig BOOT gedrückt halten, RESET kurz drücken, BOOT loslassen und erneut verbinden. Während der Installation das Kabel eingesteckt lassen.</p></details>
-<footer><a href="https://github.com/silly82/Herz_Schwarm_CCC_V/releases">Alle Builds &amp; Downloads ↗</a><a href="SHA256SUMS">SHA-256</a><a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools ↗</a></footer>
+<section>
+<div class="row"><h2>MAC-Tabelle</h2><code id="summary"></code></div>
+<p>Letzter erfolgreicher Build pro Chip und Ergebnis des letzten Versuchs. Die Daten bleiben in diesem Browserprofil. Für andere Rechner CSV exportieren.</p>
+<div><button id="link" hidden>CSV verbinden</button>
+<label>CSV importieren<input type="file" accept=".csv" id="import" hidden></label>
+<button id="export" disabled>CSV herunterladen</button></div>
+<small id="note" role="status">Import liest bestehende Einträge. Verbinden schreibt neue Versuche zusätzlich in die ausgewählte CSV bis zum Neuladen. Keine privaten Listen in öffentliche Repos einchecken.</small>
+<div style="overflow:auto;max-height:380px;margin-top:12px"><table>
+<thead><tr><th>Chip-MAC</th><th>Gerät</th><th>Zuletzt OK</th><th>Letzter Versuch</th><th>Status</th></tr></thead>
+<tbody id="devices"></tbody></table></div></section>
+<footer><a href="https://github.com/silly82/Herz_Schwarm_CCC_V/releases">Alle Builds &amp; Downloads ↗</a><a href="SHA256SUMS">SHA-256</a><a href="https://github.com/espressif/esptool-js">esptool-js ↗</a></footer>
 </main>
-<script type="module">
-const msg=document.querySelector('#msg');
-if(!window.isSecureContext || !('serial' in navigator)){
- msg.textContent='USB benötigt Chrome oder Edge auf einem Computer über HTTPS. Die Downloads bleiben verfügbar.';
- document.querySelectorAll('esp-web-install-button').forEach(el=>el.hidden=true);
-}else{
- try{
-  await import('https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module');
-  await customElements.whenDefined('esp-web-install-button');
-  document.querySelectorAll('button').forEach(btn=>btn.disabled=false);
-  msg.textContent='{{tag}}'.includes('-rc.')?'Vorabversion · Für den Testbetrieb vorgesehen.':'';
- }catch{msg.textContent='USB-Modul konnte nicht geladen werden. Verbindung prüfen oder die Builds herunterladen.'}
-}
-</script>
+<script src="https://unpkg.com/spark-md5@3.0.2/spark-md5.min.js" integrity="sha256-2A6EyCDMVYegujyKIGUgmeo/p/xDlE6BLlbUScHZ8ck=" crossorigin="anonymous"></script>
+<script type="module" src="flasher.mjs"></script>
 </html>

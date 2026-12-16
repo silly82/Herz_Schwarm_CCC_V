@@ -6,6 +6,7 @@ Geflasht und am Gerät geprüft ist bisher nur der Stand bis Badge 1.5.0 (2 von 
 
 ## Offen
 
+- **Web-Flasher am Gerät testen.** CSV verbinden, MAC mit USB-Tool vergleichen, zwei Badges und eine S3-Bridge prüfen. Wiederholtes Flashen, Abbruch, Schreibfehler, Reset und erneuten CSV-Import kontrollieren.
 - **Skalierung 1.10.0:** Zwei, sechs, sieben und zwölf Badges gemeinsam starten. Debugwerte für Peers und Sync-Intervall mit der Tabelle im README vergleichen. Nach dem Entfernen von Badges den Ablauf der vier Sekunden und die Rückkehr zur höheren Rate prüfen.
 - Mit gemischten Versionen die Reaktion auf Wellen, Stopps und Beat sowie die Phasenabweichung über zehn Minuten messen. Strombedarf und Funkverluste am Gerät protokollieren.
 - **Ethernet-Basisstation 0.6.0 am Gerät prüfen:** Zuerst mit wenigen Badges den vollständigen API-Abruf, die Erkennung nach Timeout, MQTT und die Finden-Funktion prüfen. Danach 33, 128 und 512 Einträge mit Seitenwechseln testen. Freien Heap, Reaktionszeit der Weboberfläche und Statusgrösse am Broker messen. Bei Überlast prüfen, dass aktive Einträge erhalten bleiben.

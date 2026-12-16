@@ -1,0 +1,39 @@
+name: Web-Flasher aktualisieren
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: esp-release
+  cancel-in-progress: false
+jobs:
+  pages:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bestehende Firmware unverändert übernehmen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          node tests/web_ledger.mjs
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          gh release download "$tag" -D site -p '*.bin' -p '*.json' -p SHA256SUMS
+          (cd site && sha256sum -c SHA256SUMS)
+          python3 scripts/web_release.py "$tag" - - site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: publish
+        uses: actions/deploy-pages@v4
