@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Herz-Schwarm · USB-Flasher</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101117;color:#faf8f4;font:16px/1.55 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:30px 22px}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header,footer{font:600 13px ui-monospace,monospace;letter-spacing:.05em}header{border-bottom:1px solid #34343e;padding-bottom:24px}
+a{color:#cfceda;text-underline-offset:4px}a:hover{color:#fff}b{color:#ff778b}h1{font-size:clamp(38px,6vw,64px);letter-spacing:-.055em;margin:0;line-height:1.1}
+.hero{display:flex;align-items:center;justify-content:space-between;margin:42px 0;gap:14px}
+p{color:#bdbeca;margin:12px 0}svg{width:clamp(72px,17vw,148px);flex:none;filter:drop-shadow(0 0 22px #f4325540)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
+article{border:1px solid #3c3c48;border-radius:20px;padding:24px;background:#1b1c24;display:flex;flex-direction:column;gap:12px}
+article p{flex:1;margin:0}h2{margin:0;font-size:25px;letter-spacing:-.03em}code{background:#30313c;border-radius:7px;padding:4px 9px;color:#f6eff8}
+button{font:inherit;font-weight:700;color:#171118;background:#ff778b;border:0;border-radius:10px;padding:13px;width:100%;cursor:pointer}
+button:hover{background:#ff9dac}article+article button{background:#91e6d6}article+article button:hover{background:#b5f9ed}
+button:disabled{opacity:.45;cursor:wait}small{display:block;color:#d3d1dd}aside{border-left:3px solid #ffbd74;background:#302721;color:#ffdbbc;padding:14px 18px;margin:20px 0;border-radius:0 12px 12px 0}
+footer{padding:20px 0;line-height:1.8}summary{cursor:pointer;font-weight:600}details{padding:14px 0}#msg{color:#ffcb92}
+</style>
+<main>
+<header><span><b>♥</b> HERZ-SCHWARM / USB</span><a href="https://github.com/silly82/Herz_Schwarm_CCC_V/releases/tag/{{tag}}">{{tag}} ↗</a></header>
+<div class="hero"><div><h1>Firmware flashen</h1><p>ESP32-S3 per USB-Datenkabel verbinden.<br>Gerät wählen und den seriellen Port in Chrome freigeben.</p></div>
+<svg viewBox="0 0 80 80" aria-hidden="true"><defs><pattern id="pixel" width="10" height="10" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="8" height="8" rx="2" fill="#ff526e"/></pattern></defs><path fill="url(#pixel)" d="M10 10h20v10h20V10h20v10h10v30H70v10H60v10H50v10H30V70H20V60H10V50H0V20h10Z"/></svg></div>
+<aside>Vor dem Flashen Einstellungen sichern. Beide Geräte nutzen denselben Chip. Prüfe die Platine selbst, da Chrome die Gerätefunktion nicht erkennen kann.</aside>
+<p id="msg" role="status">USB-Unterstützung wird geprüft …</p>
+<noscript>Bitte JavaScript aktivieren.</noscript>
+<div class="grid">
+<article><div class="row"><h2>Herz-Badge</h2><code>{{badge}}</code></div>
+<small>Waveshare ESP32-S3 · 8 × 8 LED-Matrix</small>
+<p>Für den Schwarm mit adaptiver Synchronisation. Dieser öffentliche Build entfernt die WLAN-Update-Funktion. Danach ist für Updates wieder USB nötig.</p>
+<esp-web-install-button manifest="badge.json"><button disabled slot="activate">Badge verbinden</button></esp-web-install-button>
+</article>
+<article><div class="row"><h2>USB-Bridge</h2><code>{{bridge}}</code></div>
+<small>ESP32-S3 · USB CDC · min_spiffs</small>
+<p>Verbindet bis zu 512 Stationseinträge mit dem Pi. Vorher vom Pi trennen. Für C3, C6 und Ethernet-Basisstation ist dieser Build ungeeignet.</p>
+<esp-web-install-button manifest="bridge.json"><button disabled slot="activate">Bridge verbinden</button></esp-web-install-button>
+</article>
+</div>
+<details><summary>Kein Port sichtbar?</summary><p>Arduino-Monitor und andere serielle Programme schließen. Datenkabel prüfen. Falls nötig BOOT gedrückt halten, RESET kurz drücken, BOOT loslassen und erneut verbinden. Während der Installation das Kabel eingesteckt lassen.</p></details>
+<footer><a href="https://github.com/silly82/Herz_Schwarm_CCC_V/releases">Alle Builds &amp; Downloads ↗</a><a href="SHA256SUMS">SHA-256</a><a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools ↗</a></footer>
+</main>
+<script type="module">
+const msg=document.querySelector('#msg');
+if(!window.isSecureContext || !('serial' in navigator)){
+ msg.textContent='USB benötigt Chrome oder Edge auf einem Computer über HTTPS. Die Downloads bleiben verfügbar.';
+ document.querySelectorAll('esp-web-install-button').forEach(el=>el.hidden=true);
+}else{
+ try{
+  await import('https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module');
+  await customElements.whenDefined('esp-web-install-button');
+  document.querySelectorAll('button').forEach(btn=>btn.disabled=false);
+  msg.textContent='{{tag}}'.includes('-rc.')?'Vorabversion · Für den Testbetrieb vorgesehen.':'';
+ }catch{msg.textContent='USB-Modul konnte nicht geladen werden. Verbindung prüfen oder die Builds herunterladen.'}
+}
+</script>
+</html>

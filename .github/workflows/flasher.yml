@@ -1,0 +1,75 @@
+name: ESP32 Release und Web-Flasher
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag, z. B. v1.10.0-rc.1'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: esp-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Firmware aus öffentlichen Quellen bauen
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          python3 scripts/check_release.py
+          test ! -f ota_secret.h
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+          arduino-cli lib install FastLED@3.10.9 ArduinoJson@7.4.3
+          arduino-cli compile --jobs 3 --fqbn esp32:esp32:esp32s3 --build-path "$RUNNER_TEMP/badge" .
+          arduino-cli compile --jobs 3 --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=min_spiffs --build-path "$RUNNER_TEMP/bridge" herz_schwarm_nerves/firmware/esp32_bridge
+          python3 scripts/web_release.py "$TAG" "$RUNNER_TEMP/badge" "$RUNNER_TEMP/bridge" site
+          cd site && sha256sum -c SHA256SUMS
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            site/*.bin
+            site/SHA256SUMS
+            site/*.json
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Herz-Schwarm $TAG" "${flags[@]}" --generate-notes --notes 'ESP32-S3 · [USB-Flasher](https://silly82.github.io/Herz_Schwarm_CCC_V/) (aktueller Build). Badge für Waveshare S3 Matrix ohne WLAN-OTA. Bridge für S3 mit USB CDC. Die vier Teile je Gerät gehören zusammen, Adressen stehen im JSON. Nur bridge-app.bin ist für das UART-Update einer bereits passend partitionierten Bridge vorgesehen. Vor dem Flashen Einstellungen sichern. Funklast mit 512 Geräten noch nicht am Gerät geprüft.' files/*
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

@@ -7,6 +7,20 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
+### [USB-Flasher im Browser](https://silly82.github.io/Herz_Schwarm_CCC_V/)
+
+Chrome oder Edge am Computer öffnen, ESP32-S3 über USB verbinden und das passende Gerät wählen.
+Der öffentliche Badge-Build ersetzt WLAN-OTA durch USB-only. Für private OTA-Builds weiter lokal kompilieren.
+Die S3-Bridge verwendet CDC und min_spiffs. Die Ethernet-Basisstation benötigt ihr eigenes OTA-Passwort
+und ist vom öffentlichen Flasher ausgeschlossen.
+
+[Releases](https://github.com/silly82/Herz_Schwarm_CCC_V/releases) enthalten je Gerät vier Dateien
+mit den Adressen im zugehörigen JSON und SHA256SUMS. Beim USB-Flashen gehören alle vier Teile zusammen.
+Die Seite zeigt den zuletzt veröffentlichten Build. Für eine neue Veröffentlichung unter Actions
+„ESP32 Release und Web-Flasher“ auf main starten und einen neuen Tag passend zu release.json angeben.
+Bei Entwicklungsständen etwa v1.10.0-rc.1 verwenden. Erst nach erfolgreichem Build und Release wird Pages aktualisiert.
+
+
 ### USB-Bridge 0.7.0 und Dashboard 0.5.0
 
 Die Bridge hält bis zu 512 Stationen. Die App fragt alle fünf Sekunden mit
