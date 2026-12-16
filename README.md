@@ -31,7 +31,7 @@ hängt neue Versuche bis zum Neuladen an. Protokolle auf anderen Geräten über 
 Die öffentliche GitHub-Kopie und die Markdown-Datei werden nicht automatisch aktualisiert.
 Für reine UI-Änderungen den Workflow „Web-Flasher aktualisieren“ starten.
 
-### USB-Bridge 0.7.0 und Dashboard 0.5.0
+### USB-Bridge 0.7.0 und Dashboard 0.6.0
 
 Die Bridge hält bis zu 512 Stationen. Die App fragt alle fünf Sekunden mit
 "batch":1 ab und übernimmt die Liste erst nach Prüfung von Sequenz, Reihenfolge,
@@ -479,7 +479,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 | Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.10.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.5.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.6.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).

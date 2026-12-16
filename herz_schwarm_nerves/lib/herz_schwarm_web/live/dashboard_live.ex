@@ -4,6 +4,8 @@ defmodule HerzSchwarmWeb.DashboardLive do
   alias HerzSchwarm.{EffectEngine, PeerTracker, Bridge, Metrics, EventLog, TapCounter}
   alias HerzSchwarmWeb.MonitorComponents
 
+  alias HerzSchwarm.PiUpdate
+
   @log_limit 20
   @default_bpm 120
 
@@ -18,6 +20,18 @@ defmodule HerzSchwarmWeb.DashboardLive do
       Phoenix.PubSub.subscribe(HerzSchwarm.PubSub, TapCounter.topic())
     end
 
+    admin =
+      if connected?(socket) do
+        Process.send_after(self(), :pi_status, 3000)
+
+        case get_connect_info(socket, :peer_data) do
+          %{address: addr} -> PiUpdate.allowed?(addr)
+          _ -> false
+        end
+      else
+        false
+      end
+
     effect = EffectEngine.get_state()
     peers = PeerTracker.get_status()
     bridge_connected = Bridge.connected?()
@@ -25,6 +39,10 @@ defmodule HerzSchwarmWeb.DashboardLive do
     socket =
       socket
       |> assign(
+        pi_admin: admin,
+        pi: PiUpdate.status(),
+        pi_notice: nil,
+        pi_version: to_string(Application.spec(:herz_schwarm, :vsn)),
         bridge_connected: bridge_connected,
         bridge_fw: bridge_fw(peers.last_pong),
         bridge_ota: bridge_ota(peers.last_pong),
@@ -147,6 +165,47 @@ defmodule HerzSchwarmWeb.DashboardLive do
           </span>
         </div>
       </header>
+
+      <section id="pi-update" class="mb-6 rounded-xl border border-gray-700 p-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <strong>Pi-App {@pi_version}</strong>
+          <a
+            :if={@pi["item"]}
+            class="underline"
+            target="_blank"
+            rel="noopener"
+            href={"https://github.com/silly82/Herz_Schwarm_CCC_V/releases/tag/" <> @pi["item"]["tag"]}
+          >
+            GitHub · {@pi["item"]["version"]}
+          </a>
+
+          <span :if={PiUpdate.available?(@pi, @pi_version)} class="badge badge-info">Update verfügbar</span>
+          <span :if={@pi["item"] && !PiUpdate.available?(@pi, @pi_version)} class="badge badge-ok">Aktuell laut letzter Prüfung</span>
+          <button
+            :if={@pi_admin}
+            class="badge badge-info"
+            phx-click="pi-update"
+            phx-value-action="check"
+            disabled={@pi["busy"] == true}
+          >Jetzt prüfen</button>
+          <button
+            :if={@pi_admin && PiUpdate.available?(@pi, @pi_version)}
+            class="badge badge-ok"
+            phx-click="pi-update"
+            phx-value-action="install"
+            disabled={@pi["busy"] == true}
+            data-confirm={"Pi-App " <> @pi["item"]["version"] <> " installieren? Der Controller startet neu. Keine laufenden Funk-Updates oder Shows unterbrechen."}
+          >
+            Update installieren
+          </button>
+        </div>
+
+        <p class="text-sm mt-2" role="status">
+          {@pi["message"] || "Noch keine Prüfung"} · {@pi["checked"] || "–"} {@pi_notice}
+        </p>
+
+        <small :if={!@pi_admin && PiUpdate.available?(@pi, @pi_version)}>Installation über den freigegebenen Rechner.</small>
+      </section>
 
       <p :if={@send_failed} class="warn-banner mb-6" role="alert">
         Befehl nicht gesendet. Angezeigt wird der zuletzt an die Bridge gesendete Effekt.
@@ -386,6 +445,14 @@ defmodule HerzSchwarmWeb.DashboardLive do
   # --- Events ---
 
   @impl true
+  def handle_event("pi-update", %{"action" => action}, socket)
+      when action in ["check", "install"] do
+    notice = PiUpdate.request(action, socket.assigns.pi, socket.assigns.pi_admin)
+    {:noreply, assign(socket, pi_notice: notice)}
+  end
+
+  def handle_event("pi-update", _, socket), do: {:noreply, socket}
+
   def handle_event("page", %{"list" => list, "step" => step}, socket)
       when step in ["1", "-1"] and list in ["badge", "tap"] do
     delta = String.to_integer(step)
@@ -470,6 +537,13 @@ defmodule HerzSchwarmWeb.DashboardLive do
   # --- PubSub ---
 
   @impl true
+  def handle_info(:pi_status, socket) do
+    Process.send_after(self(), :pi_status, 3000)
+    state = PiUpdate.status()
+    notice = if socket.assigns.pi == state, do: socket.assigns.pi_notice
+    {:noreply, assign(socket, pi: state, pi_notice: notice)}
+  end
+
   def handle_info({:effect, state}, socket) do
     {:noreply,
      assign(socket,

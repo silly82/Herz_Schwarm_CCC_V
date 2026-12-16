@@ -1,0 +1,10 @@
+[Unit]
+Description=Herz-Schwarm GitHub release check
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=6h
+Unit=herz-update@check.service
+
+[Install]
+WantedBy=timers.target

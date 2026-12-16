@@ -33,10 +33,13 @@ jobs:
           arduino-cli compile --jobs 3 --fqbn esp32:esp32:esp32s3 --build-path "$RUNNER_TEMP/badge" .
           arduino-cli compile --jobs 3 --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=min_spiffs --build-path "$RUNNER_TEMP/bridge" herz_schwarm_nerves/firmware/esp32_bridge
           python3 scripts/web_release.py "$TAG" "$RUNNER_TEMP/badge" "$RUNNER_TEMP/bridge" site
+          version=$(python3 -c 'import json;print(json.load(open("release.json"))["components"]["app"])')
+          git archive --format=tar.gz -o "pi-app-$version.tar.gz" HEAD:herz_schwarm_nerves
           cd site && sha256sum -c SHA256SUMS
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      - run: mv pi-app-*.tar.gz site/
       - uses: actions/upload-artifact@v4
         with:
           name: firmware
@@ -44,6 +47,7 @@ jobs:
             site/*.bin
             site/SHA256SUMS
             site/*.json
+            site/pi-app-*.tar.gz
   release:
     needs: build
     runs-on: ubuntu-latest

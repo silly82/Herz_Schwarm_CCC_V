@@ -1,6 +1,6 @@
 # Nerves-Controller: Entwicklung auf macOS und Betrieb auf dem Raspberry Pi
 
-Entwicklungsstand 1.10.0 mit App 0.5.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
+Entwicklungsstand 1.10.0 mit App 0.6.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
 
 Der Nerves-Controller ist als Nerves-Firmware-Image für **Raspberry Pi 4** angelegt. Dieselbe Code-Basis läuft aber als **normale Elixir/Phoenix-App** — auf dem Mac zum Entwickeln und Testen der Web-UI, auf dem Pi im Betrieb (systemd-Dienst, ohne Nerves-Build, ohne SD-Karten-Image).
 
@@ -656,3 +656,41 @@ Tailwind 4 (`@import "tailwindcss"`, keine `tailwind.config.js`).
    `codesign --force --sign - _build/tailwind-macos-arm64-*` und `mix assets.build` erneut.
 2. **C6 USB-Cable-Reset**: Port-File bleibt erhalten, aber USB-Bus verschwindet
    - **Workaround**: USB-Hub mit eigener Stromversorgung verwenden
+
+## Pi-App über GitHub aktualisieren (ab 0.6.0)
+
+Der Dienst prüft nach dem Booten und alle sechs Stunden die letzten 50 GitHub-Releases
+von silly82/Herz_Schwarm_CCC_V. Nur veröffentlichte stabile Tags vX.Y.Z oder pi-vX.Y.Z
+mit pi-app-X.Y.Z.tar.gz und GitHub-SHA-256 kommen in Frage. Maßgeblich ist die Version
+des App-Pakets. Firmware, Vorabversionen und ältere Apps werden nicht installiert.
+
+Auf dem Pi mit Raspberry Pi OS, Python 3.13, Mix, vorhandener Produktionsinstallation
+unter /home/blink/herz_schwarm_nerves und eingerichtetem sudo für systemctl:
+
+    cd ~/herz_schwarm_nerves
+    python3 -B ops/test_pi_update.py
+    sudo install -m 644 ops/herz-update@.service ops/herz-update.timer /etc/systemd/system/
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now herz-update.timer
+    sudo systemctl start herz-update@check
+
+HERZ_UPDATE_CLIENTS in der bestehenden Dienst-Umgebungsdatei auf die festen IP-Adressen
+der Bedienrechner setzen (Kommas ohne Leerzeichen). Danach herz-schwarm neu starten.
+Ohne Einstellung sind nur lokale Verbindungen freigegeben. Ausschließlich im vertrauten LAN
+betreiben. Die Adressprüfung ersetzt keine Benutzeranmeldung. Keinen offenen Reverse-Proxy
+vorschalten, da dessen Adresse als Bedienrechner gelten kann.
+
+Auf der Startseite „Jetzt prüfen“ oder „Update installieren“ wählen. Während des Updates
+keine Show oder Firmwareübertragung starten. Der unabhängige Dienst prüft den gewählten
+Release erneut, baut die App parallel, startet sie neu und kontrolliert die Versionsanzeige
+unter localhost:4000. Bei Startfehlern wird die vorige Installation wiederhergestellt.
+Backups bleiben unter ~/herz-backup-<Version>-<Zeitstempel> und benötigen Speicherplatz.
+Die Umgebungsdatei und die extern gespeicherten Tap-Daten bleiben am alten Ort.
+Diagnose über journalctl -u herz-update@install sowie systemctl list-timers herz-update.timer.
+Beim Ändern von systemd-Units diese erneut installieren.
+
+Ein separates Pi-Release mit der in mix.exs und release.json gepflegten App-Version
+aus einem geprüften Commit veröffentlichen. Beispiel für 0.6.0:
+
+    git archive --format=tar.gz -o pi-app-0.6.0.tar.gz HEAD:herz_schwarm_nerves
+    gh release create pi-v0.6.0 pi-app-0.6.0.tar.gz --target "$(git rev-parse HEAD)" --latest=false --title "Pi-App 0.6.0" --generate-notes

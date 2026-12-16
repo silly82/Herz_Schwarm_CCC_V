@@ -1,0 +1,12 @@
+[Unit]
+Description=Herz-Schwarm Pi update (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=blink
+WorkingDirectory=/home/blink
+UMask=0077
+TimeoutStartSec=45min
+ExecStart=/usr/bin/python3 -B /home/blink/herz_schwarm_nerves/ops/pi_update.py %i

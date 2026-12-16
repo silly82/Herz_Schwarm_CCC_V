@@ -28,7 +28,7 @@ jobs:
         run: |
           set -eu
           node tests/web_ledger.mjs
-          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          tag=$(gh release list --exclude-drafts --limit 50 --json tagName --jq '[.[] | select(.tagName | startswith("v"))][0].tagName')
           gh release download "$tag" -D site -p '*.bin' -p '*.json' -p SHA256SUMS
           (cd site && sha256sum -c SHA256SUMS)
           python3 scripts/web_release.py "$tag" - - site
