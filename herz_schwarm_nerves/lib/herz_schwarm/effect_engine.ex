@@ -54,7 +54,7 @@ defmodule HerzSchwarm.EffectEngine do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  @doc "Trigger an effect mode (1-8). Options: beatCounter for mode 7."
+  @doc "Trigger an effect mode (1-8). Options: wave_range (1..5) for mode 4, color for mode 7."
   def trigger_effect(mode, opts \\ []) when mode in 1..8 do
     GenServer.cast(__MODULE__, {:trigger, mode, opts})
   end
@@ -140,6 +140,11 @@ defmodule HerzSchwarm.EffectEngine do
 
     beat_counter =
       case mode do
+        4 ->
+          # Bridge ab 0.7.0 reicht den Wert unverändert als uint32_t weiter.
+          level = Keyword.get(opts, :wave_range, 3)
+          0x57415600 + if(level in 1..5, do: level, else: 3)
+
         7 ->
           {r, g, b} = Keyword.get(opts, :color, state.color)
           r <<< 16 ||| g <<< 8 ||| b

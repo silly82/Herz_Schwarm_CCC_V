@@ -23,8 +23,14 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
     Metrics.reset()
 
     on_exit(fn ->
+      # Fehler-Tests lassen den Mock getrennt oder mit Schreibfehler zurück.
+      :sys.replace_state(Bridge, fn st ->
+        %{st | connected: true, uart_pid: :fake, write: fn _, _ -> :ok end}
+      end)
+
       EffectEngine.stop_all()
       EffectEngine.set_bpm(0)
+      EffectEngine.get_state()
 
       :sys.replace_state(Bridge, fn st ->
         %{st | connected: o.connected, uart_pid: o.uart_pid, write: o.write, pending: %{}}
@@ -53,6 +59,14 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
   test "Effekt zaehlt triggers und commands_sent" do
     EffectEngine.trigger_effect(1)
     assert %{triggers: 1, commands_sent: 1, wave_starts: 0, wave_stops: 0} = counters()
+  end
+
+  test "Abstand wird mit Modus 4 kodiert, ungültige Werte ergeben Standard" do
+    for {level, expected} <- [{1, 1}, {3, 3}, {5, 5}, {6, 3}] do
+      EffectEngine.trigger_effect(4, wave_range: level)
+      word = 0x57415600 + expected
+      assert_receive {:wire, %{"mode" => 4, "beatCounter" => ^word}}
+    end
   end
 
   test "Welle: Start (Modus 4) und Stopp (stop_wave / Modus 10)" do

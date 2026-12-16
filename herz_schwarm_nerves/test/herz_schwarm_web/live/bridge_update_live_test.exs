@@ -43,6 +43,10 @@ defmodule HerzSchwarmWeb.BridgeUpdateLiveTest do
     # bestehende Bedienelemente sind noch da
     assert html =~ "Alle Effekte auf den Badges stoppen"
     assert html =~ "Welle senden"
+    assert html =~ ~s(id="wave-form")
+    assert html =~ ~s(phx-change="wave-range")
+    assert html =~ ~s(id="wave-range")
+    assert html =~ "Standard"
     assert html =~ "Beat-Steuerung"
   end
 

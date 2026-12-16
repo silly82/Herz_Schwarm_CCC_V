@@ -55,7 +55,7 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   10
+#define FW_VERSION_MINOR   11
 #define FW_VERSION_PATCH   0  // 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
@@ -132,6 +132,7 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 // --- CCC & SYNC SETTINGS ---
 #define CCC_CHANNEL 13          
 #include "SwarmRadio.h"
+#include "WaveRange.h"
 #define MAX_PEERS BadgeNeighbors::capacity
 static SyncSchedule syncSchedule;
 
@@ -266,6 +267,7 @@ static void clearOtherVisualFx(uint8_t keep) {
 // Wave-spezifisch: fx[E_WAVE].startTime = Wellenstart an der Basis (lokale Zeit),
 // waveDelay = eigener Pulsbeginn danach (kürzester bekannter Weg, siehe OnDataRecv)
 uint32_t waveDelay = 0;
+uint8_t waveProfile = 0; // 0: ohne Profil (ältere Sender)
 // Die Welle läuft endlos: loop() setzt startTime pro Zyklus um WAVE_DURATION_MS vor.
 // Gestoppte Wellen-ID: weitergeleitete Wellenpakete mit dieser ID werden ignoriert.
 // Eine Welle mit anderer ID startet normal (die alte ID bleibt gesperrt, damit verspätete
@@ -338,6 +340,7 @@ static void printFwVersionBanner() {
 
 static void sendSync(uint8_t mode, uint32_t fxId) {
     txData.magic_id = MAGIC_ID;
+    uint8_t profile = 0;
     uint16_t waveInfo[2] = {0, 0};
     // Ambient: beatCounter trägt die Farbe (0xRRGGBB), sonst den Schwarm-Takt
     portENTER_CRITICAL(&stateMux);
@@ -348,6 +351,7 @@ static void sendSync(uint8_t mode, uint32_t fxId) {
         // Phase im Zyklus (< 4000): kein uint16-Überlauf bei endloser Welle
         waveInfo[0] = (uint16_t)((millis() - fx[E_WAVE].startTime) % WAVE_DURATION_MS);
         waveInfo[1] = (uint16_t)waveDelay;
+        profile = waveProfile;
     }
     portEXIT_CRITICAL(&stateMux);
     txData.virusID = fxId;
@@ -362,10 +366,11 @@ static void sendSync(uint8_t mode, uint32_t fxId) {
 #endif
     // Fehler ignorieren — nächster Sendezyklus sendet wieder
     if (mode == SYNC_MODE_WAVE) {
-        uint8_t buf[WAVE_PACKET_LEN];
+        uint8_t buf[WAVE_PACKET_LEN + 1];
         memcpy(buf, &txData, sizeof(txData));
         memcpy(buf + sizeof(txData), waveInfo, sizeof(waveInfo));
-        esp_now_send(broadcastMac, buf, sizeof(buf));
+        buf[WAVE_PACKET_LEN] = profile;
+        esp_now_send(broadcastMac, buf, WAVE_PACKET_LEN + (profile != 0));
     } else {
         esp_now_send(broadcastMac, (uint8_t *)&txData, sizeof(txData));
     }
@@ -664,11 +669,11 @@ static void otaPoll(uint32_t now) {
 // Pulsbeginn nach Wellenstart: direkt von der Basis nach deren Signal, sonst Verzögerung
 // des weiterleitenden Badges plus ein Aufschlag nach dem Signal zu ihm. So läuft die
 // Welle auch zu Badges, die die Basis gar nicht hören, in Hop-Schritten weiter.
-static uint32_t waveDelayFor(float rssi, bool fromStation, uint32_t senderDelay) {
-    float norm = (constrain(rssi, -95.0f, -45.0f) + 95.0f) / 50.0f;  // 0 = schwach, 1 = stark
+static uint32_t waveDelayFor(float rssi, bool fromStation, uint32_t senderDelay, uint8_t profile) {
+    float distance = WaveRange::distance(rssi, profile);
     uint32_t d = fromStation
-        ? (uint32_t)((1.0f - norm) * WAVE_STATION_SPAN_MS)
-        : senderDelay + WAVE_HOP_MIN_MS + (uint32_t)((1.0f - norm) * WAVE_HOP_SPAN_MS);
+        ? (uint32_t)(distance * WAVE_STATION_SPAN_MS)
+        : senderDelay + WAVE_HOP_MIN_MS + (uint32_t)(distance * WAVE_HOP_SPAN_MS);
     return d > WAVE_MAX_DELAY_MS ? WAVE_MAX_DELAY_MS : d;
 }
 
@@ -746,7 +751,11 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
             elapsed = (uint32_t)wi[0] % WAVE_DURATION_MS;  // alte Badges senden ohnehin < 4000
             senderDelay = wi[1];
         }
-        uint32_t d = waveDelayFor(currentRSSI, fromStation, senderDelay);
+        const uint8_t extra = len > (int)WAVE_PACKET_LEN ? incomingData[WAVE_PACKET_LEN] : 0;
+        uint8_t profile = WaveRange::decode(rx.beatCounter, fromStation, extra);
+        const bool same = rx.virusID == fx[E_WAVE].id;
+        if (same && !profile) profile = waveProfile;
+        uint32_t d = waveDelayFor(currentRSSI, fromStation, senderDelay, profile);
         if (rx.virusID == waveStopId) {
             // Gestoppte Welle (ggf. von Nachbarn weitergeleitet): ignorieren
         } else if (rx.virusID != fx[E_WAVE].id) {
@@ -755,6 +764,11 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
             fx[E_WAVE].id = rx.virusID;
             fx[E_WAVE].startTime = now - elapsed;
             fx[E_WAVE].active = true;
+            waveDelay = d;
+            waveProfile = profile;
+        } else if (fx[E_WAVE].active && !waveProfile && profile) {
+            // Zuerst kam ein altes Relay. Der Profilwert der Station hat Vorrang.
+            waveProfile = profile;
             waveDelay = d;
         } else if (fx[E_WAVE].active && d < waveDelay) {
             // Kürzerer Weg (z. B. Basis direkt nach einer Weiterleitung): übernehmen,

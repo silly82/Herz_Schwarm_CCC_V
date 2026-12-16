@@ -6,6 +6,9 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   alias HerzSchwarm.PiUpdate
 
+  defp wave_label(level),
+    do: Enum.at(["Sehr nah", "Eher nah", "Standard", "Eher weit", "Sehr weit"], level - 1)
+
   @log_limit 20
   @default_bpm 120
 
@@ -57,6 +60,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
         bpm: effect.bpm,
         beat_active: effect.beat_active,
         wave_active: effect.wave_running,
+        wave_range: 3,
         color: effect.color,
         color_hex: color_to_hex(effect.color),
         metrics: MonitorComponents.normalize(Metrics.snapshot()),
@@ -233,6 +237,35 @@ defmodule HerzSchwarmWeb.DashboardLive do
               {effect_label(mode, name, @wave_active)}
             </button>
           </div>
+        </div>
+
+        <div class="card">
+          <h2>🌊 Welle · Abstand der Badges</h2>
+
+          <form id="wave-form" phx-change="wave-range" class="mb-3">
+            <label for="wave-range" class="flex justify-between">
+              <span>Nah</span> <strong>{wave_label(@wave_range)}</strong> <span>Weit</span>
+            </label>
+
+            <input
+              id="wave-range"
+              type="range"
+              name="level"
+              min="1"
+              max="5"
+              step="1"
+              value={@wave_range}
+              aria-label="Abstand der Badges"
+              aria-valuetext={wave_label(@wave_range)}
+              class="w-full"
+            />
+          </form>
+
+          <p class="text-sm text-gray-400">
+            {if @wave_active,
+              do: "Zum Übernehmen Welle stoppen und neu starten.",
+              else: "Gilt beim nächsten Wellenstart in diesem Fenster."} Ab Badge 1.11.0. Passt die Pulsverzögerung an die Signalstärke an.
+          </p>
         </div>
 
         <div class="card">
@@ -465,10 +498,20 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("page", _, socket), do: {:noreply, socket}
 
+  def handle_event("wave-range", %{"level" => level}, socket)
+      when level in ["1", "2", "3", "4", "5"] do
+    {:noreply, assign(socket, wave_range: String.to_integer(level))}
+  end
+
+  def handle_event("wave-range", _, socket), do: {:noreply, socket}
+
   def handle_event("effect", %{"mode" => mode_str}, socket) do
     mode = String.to_integer(mode_str)
 
     case mode do
+      4 ->
+        EffectEngine.trigger_effect(4, wave_range: socket.assigns.wave_range)
+
       7 ->
         EffectEngine.trigger_effect(7, color: socket.assigns.color)
 

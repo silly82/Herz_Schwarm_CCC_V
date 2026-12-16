@@ -31,7 +31,28 @@ hängt neue Versuche bis zum Neuladen an. Protokolle auf anderen Geräten über 
 Die öffentliche GitHub-Kopie und die Markdown-Datei werden nicht automatisch aktualisiert.
 Für reine UI-Änderungen den Workflow „Web-Flasher aktualisieren“ starten.
 
-### USB-Bridge 0.7.0 und Dashboard 0.6.0
+### Wellenabstand ab Badge 1.11.0 und Pi-App 0.7.0
+
+Im Pi-Dashboard den Abstand einstellen und danach die Welle starten. Bei laufender Welle
+erst stoppen und neu starten. Der Regler gilt für das aktuelle Fenster. Die Mitte ist der
+bisherige Standard. Die Signalstärke hängt auch von Ausrichtung und Hindernissen ab.
+
+| Stufe | Stark bis schwach (dBm) |
+| --- | --- |
+| Sehr nah | −25 bis −65 |
+| Eher nah | −35 bis −80 |
+| Standard | −45 bis −95 |
+| Eher weit | −55 bis −100 |
+| Sehr weit | −65 bis −105 |
+
+Direkt von der Station beginnt der Puls nach 0 bis 2.000 ms. Beim Weiterleiten kommen
+150 bis 750 ms dazu, höchstens 3.300 ms insgesamt. Alle Badges bleiben beteiligt.
+Die Bridge 0.7.0 reicht bei Modus 4 die Kennung 0x57415600 plus Stufe im beatCounter durch.
+Badges behalten ihren Takt und hängen die Stufe als optionales Byte nach den bisherigen
+21 Bytes an. Ältere Badges arbeiten mit dem Standard und reichen keine Stufe weiter.
+Die Ethernet-Basisstation startet weiterhin Wellen mit Standardprofil.
+
+### USB-Bridge 0.7.0 und Dashboard 0.7.0
 
 Die Bridge hält bis zu 512 Stationen. Die App fragt alle fünf Sekunden mit
 "batch":1 ab und übernimmt die Liste erst nach Prüfung von Sequenz, Reihenfolge,
@@ -206,7 +227,7 @@ arduino-cli upload -p /dev/cu.usbmodemXXXX --fqbn esp32:esp32:esp32s3 .
 
 (`usbmodemXXXX` durch den eigenen Eintrag aus `board list` ersetzen.)
 
-**Serial-Debug & Live-Log am USB-Kabel (ESP32-S3):**  
+**Serial-Debug & Live-Log am USB-Kabel (ESP32-S3):**
 Am Rechner erscheint `Serial` nur zuverlässig über USB, wenn **USB CDC On Boot** aktiv ist. Zusätzlich muss `ENABLE_SERIAL_DEBUG` an sein (siehe unten). `arduino-cli upload` unterstützt **kein** `--build-property`; deshalb zuerst in einen Build-Ordner kompilieren und mit `--input-dir` flashen:
 
 ```bash
@@ -435,12 +456,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.10.0 (Entwicklung, noch kein Release-Tag).
+**Aktueller Stand:** 1.11.0 (Entwicklung).
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.11.0 | Fünf Abstandsprofile für die Welle im Pi-Dashboard. |
 | 1.10.0 | Adaptive Senderate und 128 lokale Nachbarn. Hardwaretests offen. |
 | 1.9.0 | Gemeinsames Paketformat, getrennte OTA- und USB-Buildkennungen, Tap-Relay für 25 Absender. |
 | 1.8.1 | Tap-Weiterleitung mit acht Warteschlangenplätzen und Duplikaterkennung für 25 MACs. Fehlgeschlagene NVS-Schreibvorgänge werden wiederholt. Vor OTA gibt es nach 30 s einen zweiten Speicherversuch. Schlägt auch dieser fehl, entfällt das Update. Gerätetest offen. |
@@ -476,10 +498,10 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.10.0 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.11.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.6.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.7.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).
