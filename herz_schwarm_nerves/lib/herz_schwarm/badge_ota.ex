@@ -87,14 +87,13 @@ defmodule HerzSchwarm.BadgeOta do
 
   @doc "Ablage-Verzeichnis (Config `:badge_ota_dir`) oder `nil`."
   def store_dir do
-    default =
-      if HerzSchwarm.OtaBatch.managed?(),
-        do: Path.join(@default_dir, "private"),
-        else: @default_dir
+    case Application.get_env(:herz_schwarm, :badge_ota_dir, @default_dir) do
+      nil ->
+        nil
 
-    case Application.get_env(:herz_schwarm, :badge_ota_dir, default) do
-      nil -> nil
-      dir -> Path.expand(dir)
+      dir ->
+        base = Path.expand(dir)
+        if HerzSchwarm.OtaBatch.managed?(), do: Path.join(base, "private"), else: base
     end
   end
 

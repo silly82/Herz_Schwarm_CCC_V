@@ -2,7 +2,7 @@
 
 Voraussetzungen wie auf blinki001: Raspberry Pi OS, eth0 verbunden, wlan0 ohne
 automatisch startende Profile, WLAN-Radio aus, korrektes WLAN-Land, NetworkManager,
-dnsmasq, nftables, systemd und Pi-App ab 0.8.0 auf Port 4000. Die App verwendet
+dnsmasq, nftables, systemd und Pi-App ab 0.8.1 auf Port 4000. Die App verwendet
 die für Pi-Updates freigegebenen Bedienrechner und benötigt sudo für die feste Unit.
 Nur im vertrauenswürdigen Netz betreiben. Die IP-Freigabe ersetzt keine Anmeldung.
 
