@@ -4,7 +4,7 @@
   "protocol": 1,
   "components": {
     "badge": "1.11.0",
-    "base": "0.6.0",
+    "base": "0.7.0",
     "bridge": "0.7.0",
     "app": "0.7.0",
     "flashlib": "0.3.0"

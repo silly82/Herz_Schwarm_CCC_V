@@ -50,7 +50,7 @@ Direkt von der Station beginnt der Puls nach 0 bis 2.000 ms. Beim Weiterleiten k
 Die Bridge 0.7.0 reicht bei Modus 4 die Kennung 0x57415600 plus Stufe im beatCounter durch.
 Badges behalten ihren Takt und hängen die Stufe als optionales Byte nach den bisherigen
 21 Bytes an. Ältere Badges arbeiten mit dem Standard und reichen keine Stufe weiter.
-Die Ethernet-Basisstation startet weiterhin Wellen mit Standardprofil.
+Die Ethernet-Basisstation ab 0.7.0 bietet denselben Regler im Webinterface. Über POST /api/effect?m=4&range=1 bis 5 wählbar. Ohne Angabe gilt Standard (3).
 
 ### USB-Bridge 0.7.0 und Dashboard 0.7.0
 
@@ -94,7 +94,7 @@ Der zweite Test startet mit leeren Tabellen, verwirft pro Empfänger simuliert 0
 Pakete und reduziert den Schwarm nach elf Sekunden auf zwei Teilnehmer. Funkkollisionen,
 Reichweite und sichtbarer Phasenversatz sind damit nicht gemessen.
 
-### Ethernet-Basisstation 0.6.0 · bis zu 512 Einträge
+### Ethernet-Basisstation 0.7.0 · bis zu 512 Einträge
 
 Die Station zählt direkt empfangene Badges, die sich in den letzten vier Sekunden gemeldet haben.
 Ein weitergeleiteter Tap ohne direkten Empfang erscheint nicht als aktives Badge. Ist die Tabelle
@@ -499,7 +499,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
 | Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.11.0 |
-| Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
+| Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.7.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |

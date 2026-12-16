@@ -61,8 +61,8 @@
 #define HOSTNAME             "herz-base"
 
 #define BASESTATION_FW_MAJOR 0
-#define BASESTATION_FW_MINOR     6
-#define BASESTATION_FW_PATCH     0  // 0.6.0: 512 Peers, Seitenansicht und Streaming; 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: andere Stationen (Bridge) nicht mehr in der Peer-Liste; 0.4.0: Tap-Counter (Modus 11): /api/peers "taps" + MQTT-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, Effekte laufen endlos)
+#define BASESTATION_FW_MINOR     7
+#define BASESTATION_FW_PATCH     0  // 0.7.0: Wellenabstand; 0.6.0: 512 Peers, Seitenansicht und Streaming; 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: andere Stationen (Bridge) nicht mehr in der Peer-Liste; 0.4.0: Tap-Counter (Modus 11): /api/peers "taps" + MQTT-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, Effekte laufen endlos)
 
 #define MQTT_NS "hs_mqtt"
 #define MQTT_HOST_DEF    "192.168.1.10"
@@ -262,7 +262,7 @@ static uint32_t parseHexColor(const char *s) {
     return (uint32_t)v;
 }
 
-// POST /api/effect?m=1..8|10|12[&c=RRGGBB]  (c nur für m=7 Ambient, m=10 = Welle stoppen, m=12 = Alle stoppen)
+// POST /api/effect?m=1..8|10|12[&c=RRGGBB][&range=1..5]  (range nur für m=4, c nur für m=7 Ambient, m=10 = Welle stoppen, m=12 = Alle stoppen)
 static void handleEffect() {
     long m = server.arg("m").toInt();
     if ((m < 1 || m > SYNC_MODE_MAX) && m != SYNC_MODE_WAVE_STOP && m != SYNC_MODE_STOP_ALL) {
@@ -270,6 +270,14 @@ static void handleEffect() {
         return;
     }
     uint32_t beat = (m == SYNC_MODE_AMBIENT) ? parseHexColor(server.arg("c").c_str()) : millis();
+    if (m == SYNC_MODE_WAVE) {
+        const String profile = server.hasArg("range") ? server.arg("range") : String("3");
+        if (profile.length() != 1 || profile[0] < '1' || profile[0] > '5') {
+            server.send(400, "text/plain", "range muss 1 bis 5 sein");
+            return;
+        }
+        beat = 0x57415600u + (profile[0] - '0');  // WAV + Stufe, wie Pi-App 0.7.0
+    }
     sendEffectBroadcast((uint8_t)m, beat);
     server.send(200, "text/plain", "ok");
 }
@@ -530,6 +538,13 @@ footer code{background:#12121a;padding:.12rem .35rem;border-radius:6px;border:1p
 <button type="button" class="btn btn-st" onclick="doEffect(8)">&#x26A0;&#xFE0F; Strobe</button>
 <button type="button" class="btn btn-sec" onclick="doEffect(12)">&#x23F9; Alle stoppen</button>
 </div>
+<div style="margin:1rem 0">
+<label for="waveRange">Welle &middot; Abstand der Badges: <strong id="waveLabel">Standard</strong></label>
+<div style="display:flex;align-items:center;gap:.8rem;margin:.5rem 0">Nah
+<input style="flex:1;min-width:0;accent-color:var(--cyan)" id="waveRange" type="range" min="1" max="5" step="1" value="3" aria-valuetext="Standard" oninput="waveLevel(this)">
+Weit</div>
+<small>Ab Badge 1.11.0. Gilt beim n&auml;chsten Wellenstart. Laufende Welle zuerst stoppen.</small>
+</div>
 <p class="warn">&#x26A0;&#xFE0F; Strobe blitzt ~6&times; pro Sekunde &mdash; nicht ausl&ouml;sen, wenn photosensible Menschen in der N&auml;he sind.</p>
 <p id="msg"></p>
 </div>
@@ -684,10 +699,16 @@ function setWave(on){
  document.getElementById('wvbtn').innerHTML=on?'&#x23F9;&#xFE0F; Welle stoppen':'&#x1F30A; Welle';
  document.getElementById('wvbtn').style.outline=on?'2px solid #fff':'none';
 }
+function waveLevel(el){
+ var name=['Sehr nah','Eher nah','Standard','Eher weit','Sehr weit'][Number(el.value)-1];
+ document.getElementById('waveLabel').textContent=name;
+ el.setAttribute('aria-valuetext',name);
+}
 async function doEffect(mode){
  var m=document.getElementById('msg');
  m.textContent='\u23F3 Sende\u2026';m.style.color='var(--warn)';
  var q='m='+encodeURIComponent(mode);
+ if(mode===4)q+='&range='+encodeURIComponent(document.getElementById('waveRange').value);
  if(mode===7)q+='&c='+encodeURIComponent(document.getElementById('ambc').value.slice(1));
  try{var r=await fetch('/api/effect?'+q,{method:'POST'});var t=await r.text();
   m.textContent=(r.ok?'\u2705 ':'\u274C ')+t;m.style.color=r.ok?'var(--cyan)':'#ff6b6b';

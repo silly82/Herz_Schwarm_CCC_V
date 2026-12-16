@@ -66,5 +66,19 @@ vm.runInContext(src.slice(src.indexOf("var peerPage="), src.indexOf("async funct
   assert(elements.pager.hidden);
   assert.equal(elements.tbl.style.display, "none");
   assert.equal(elements.empty.style.display, "block");
+  vm.runInContext(src.slice(src.indexOf("function waveLevel("), src.indexOf("document.getElementById('mqttf').addEventListener")), context);
+  const slider = document.getElementById("waveRange");
+  slider.setAttribute = () => {};
+  const requests = [];
+  context.fetch = async url => { requests.push(url); return {ok:true,text:async()=>"ok"}; };
+  for(let level=1; level<=5; ++level) {
+    slider.value = String(level);
+    context.waveLevel(slider);
+    assert(elements.waveLabel.textContent);
+    await context.doEffect(4);
+    assert.equal(requests.pop(), "/api/effect?m=4&range="+level);
+  }
+  await context.doEffect(10);
+  assert.equal(requests.pop(), "/api/effect?m=10");
   console.log("Station UI: pagination, overload, polling and recovery passed.");
 })().catch(err => {console.error(err); process.exitCode = 1;});
