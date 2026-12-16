@@ -55,3 +55,24 @@ Die Bridge 0.7.0 bleibt unverändert. Firmware enthält gemeinsame Zugangsdaten.
 Bei Verlust eines Badges oder Builds Schlüssel wechseln und die Badges neu provisionieren.
 
 Status: systemctl status herz-ota.service · Notstopp: sudo systemctl stop herz-ota.service
+
+## Praxistest 1.12.1
+
+Am 16. Dezember 2026 liefen neun Badges mit dem privaten USB-Build 1.12.0.
+Der Raspberry Pi war über Ethernet verbunden. Pi-App 0.8.2, USB-Bridge
+ESP32-C3 und Ethernet-Basis (je 0.7.0) verwendeten Funkprotokoll 1.
+
+1. Im Dashboard unter **Badge-Update** den privaten Build 1.12.1 bereitstellen
+   und **Testlauf** starten. Beide ausgewählten Badges (MAC-Endungen 29:64 und
+   62:EC) bestätigten 1.12.1. Die übrigen sieben meldeten weiterhin 1.12.0.
+2. Mit **WLAN starten und Badges aktualisieren** die übrigen sieben aktualisieren.
+   Die Ethernet-Basis bestätigte anschließend 1.12.1 für alle neun MAC-Adressen.
+3. Nach beiden Läufen war das WLAN-Radio deaktiviert, der Dienst herz-ota
+   inaktiv und die Pi-App weiterhin aktiv.
+
+Das [Geräteprotokoll](../../firmware_update_log.md) nennt bei OTA den Zeitpunkt
+der gemeinsamen Versionskontrolle. Getestet wurden maximal sieben Updates in
+einem Lauf. Größere Gruppen und ein Schwarm mit 512 Geräten bleiben ungetestet.
+
+Der öffentliche USB-Build im Web-Flasher enthält keine privaten OTA-Zugangsdaten.
+Für weitere Funk-Updates den privaten Build beibehalten.

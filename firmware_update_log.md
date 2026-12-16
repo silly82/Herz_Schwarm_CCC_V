@@ -1,8 +1,8 @@
 # Herz-Schwarm: Firmware-Update-Protokoll
 
-Automatisch erzeugt von `scripts/batch_flash_herz_schwarm.sh`. Angehängte Zeilen pro Gerät pro Lauf.
+Automatisch erzeugt von `scripts/batch_flash_herz_schwarm.sh`. OTA-Zeilen dokumentieren die anschließende Versionskontrolle an der Ethernet-Basis.
 
-| Zeitpunkt (lokal) | Firmware | serieller Port | Ergebnis | MAC (Chip) |
+| Zeitpunkt (lokal) | Firmware | Port / Verfahren | Ergebnis | MAC (Chip) |
 | --- | --- | --- | --- | --- |
 | 2026-04-25 15:22:10 +0200 | 1.0.0 | `/dev/cu.usbmodem101` | ok | 34:b7:da:53:62:ec |
 | 2026-04-25 15:35:49 +0200 | 1.0.0 | `/dev/cu.usbmodem101` | ok | a0:f2:62:ec:3b:b4 |
@@ -97,3 +97,21 @@ Automatisch erzeugt von `scripts/batch_flash_herz_schwarm.sh`. Angehängte Zeile
 | 2026-12-16 17:13:57 +0100 | 1.11.0 | `COM11` | ok | a0:f2:62:ec:3b:b4 |
 | 2026-12-16 17:14:18 +0100 | 1.11.0 | `COM12` | ok | 34:b7:da:53:6b:c0 |
 | 2026-12-16 17:15:20 +0100 | 1.11.0 | `COM5` | ok | a0:f2:62:ec:3b:b0 |
+| 2026-12-16 17:51:20 +0100 | 1.12.0 | `COM5` | ok | a0:f2:62:ec:3b:b0 |
+| 2026-12-16 17:51:39 +0100 | 1.12.0 | `COM6` | ok | a0:f2:62:ec:3c:c8 |
+| 2026-12-16 17:52:23 +0100 | 1.12.0 | `COM11` | ok | a0:f2:62:ec:3b:b4 |
+| 2026-12-16 17:52:45 +0100 | 1.12.0 | `COM13` | ok | 34:b7:da:53:62:ec |
+| 2026-12-16 17:53:40 +0100 | 1.12.0 | `COM7` | ok | a0:f2:62:ec:40:f8 |
+| 2026-12-16 17:54:02 +0100 | 1.12.0 | `COM12` | ok | 34:b7:da:53:6b:c0 |
+| 2026-12-16 17:56:17 +0100 | 1.12.0 | `COM8` | ok | 34:b7:da:53:6b:98 |
+| 2026-12-16 17:57:32 +0100 | 1.12.0 | `COM10` | ok | 3c:0f:02:e4:61:00 |
+| 2026-12-16 17:58:22 +0100 | 1.12.0 | `COM9` | ok | f0:f5:bd:6e:29:64 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | a0:f2:62:ec:3b:b0 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | a0:f2:62:ec:3c:c8 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | a0:f2:62:ec:3b:b4 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | 34:b7:da:53:62:ec |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | a0:f2:62:ec:40:f8 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | 34:b7:da:53:6b:c0 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | 34:b7:da:53:6b:98 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | 3c:0f:02:e4:61:00 |
+| 2026-12-16 18:12:43 +0100 | 1.12.1 | OTA | ok | f0:f5:bd:6e:29:64 |

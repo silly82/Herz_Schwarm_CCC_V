@@ -1,6 +1,6 @@
 {
   "release": "1.12.1",
-  "status": "development",
+  "status": "stable",
   "protocol": 1,
   "components": {
     "badge": "1.12.1",

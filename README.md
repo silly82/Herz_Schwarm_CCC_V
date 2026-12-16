@@ -31,7 +31,7 @@ hängt neue Versuche bis zum Neuladen an. Protokolle auf anderen Geräten über 
 Die öffentliche GitHub-Kopie und die Markdown-Datei werden nicht automatisch aktualisiert.
 Für reine UI-Änderungen den Workflow „Web-Flasher aktualisieren“ starten.
 
-### Privates OTA-WLAN · Badge 1.12.0 und Pi-App 0.8.0
+### Privates OTA-WLAN · Badge 1.12.1 und Pi-App 0.8.2
 
 Der Pi bleibt über Ethernet erreichbar. Unter /badge-update den privaten OTA-Build
 hochladen und „WLAN starten und Badges aktualisieren“ wählen. Der Hotspot läuft
@@ -466,12 +466,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.12.1 (Entwicklung).
+**Aktueller Stand:** 1.12.1 (stabil).
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.12.1 | [OTA-Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1121) mit zwei und danach sieben Badges erfolgreich. |
 | 1.12.0 | Temporäres Update-WLAN, adressierte Gruppen und Download-Nachweis. |
 | 1.11.0 | Fünf Abstandsprofile für die Welle im Pi-Dashboard. |
 | 1.10.0 | Adaptive Senderate und 128 lokale Nachbarn. Hardwaretests offen. |
