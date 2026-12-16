@@ -9,6 +9,27 @@ defmodule HerzSchwarmWeb.DashboardLiveTest do
   @endpoint HerzSchwarmWeb.Endpoint
   @moduletag :capture_log
 
+  test "Tap-Seiten behalten die Gesamtsumme und springen bei Reset zurück" do
+    alias HerzSchwarmWeb.DashboardLive
+    socket = Phoenix.Component.assign(%Phoenix.LiveView.Socket{}, tap_page: 1, badge_page: 1)
+    entries = Map.new(1..1000, fn i -> {Base.encode16(<<i::48>>), i} end)
+
+    {:noreply, socket} =
+      DashboardLive.handle_info({:taps, %{badges: entries, total: 500_500}}, socket)
+
+    assert socket.assigns.tap_last == 20
+    assert map_size(socket.assigns.tap_slice.badges) == 50
+
+    {:noreply, next} =
+      DashboardLive.handle_event("page", %{"list" => "tap", "step" => "1"}, socket)
+
+    assert next.assigns.tap_page == 2
+    assert next.assigns.tap_slice.total == 500_500
+    assert next.assigns.tap_slice.badges[Base.encode16(<<51::48>>)] == 51
+    {:noreply, reset} = DashboardLive.handle_info({:taps, %{badges: %{}, total: 0}}, next)
+    assert reset.assigns.tap_page == 1
+  end
+
   defp dashboard_html do
     build_conn() |> get("/") |> html_response(200)
   end

@@ -25,7 +25,7 @@ defmodule HerzSchwarm.TapCounter do
   ## Gesamtsumme und Speicherlimit (High-Water-Mark)
 
   `total` ist die Summe der angezeigten Staende **aller** Badges seit dem letzten
-  Reset, auch derer, die das 64er-Limit verdraengt hat. Wird ein Badge verdraengt,
+  Reset, auch derer, die das 1000er-Limit verdraengt hat. Wird ein Badge verdraengt,
   wandert sein angezeigter Stand (`raw - offset`) in das persistente Aggregat
   `retired_total`; zusaetzlich merkt sich `retired` den Rohstand dieses Badges.
   Meldet sich ein verdraengtes Badge wieder, startet es mit Offset = dem gemerkten
@@ -64,7 +64,7 @@ defmodule HerzSchwarm.TapCounter do
 
   ## Speicher
 
-  Hoechstens 64 MACs in `badges`; bei Ueberlauf fliegt das am laengsten nicht
+  Hoechstens 1000 MACs in `badges`; bei Ueberlauf fliegt das am laengsten nicht
   gesehene Badge heraus (Stand wandert nach `retired_total`, siehe oben).
 
   ## Meilensteine
@@ -84,7 +84,7 @@ defmodule HerzSchwarm.TapCounter do
   @save_interval_ms 5_000
   @save_retry_ms 60_000
   @publish_interval_ms 500
-  @max_badges 64
+  @max_badges 1000
   @milestone 100
   @invalid_log_interval_ms 1_000
   @default_path "~/.local/share/herz-schwarm/taps.json"

@@ -30,6 +30,8 @@ defmodule HerzSchwarmWeb.DashboardLive do
         bridge_ota: bridge_ota(peers.last_pong),
         peer_count: peers.peer_count,
         peers: peers.peers,
+        badge_page: 1,
+        tap_page: 1,
         find_msg: nil,
         active_mode: effect.active_mode,
         send_failed: effect.send_failed,
@@ -44,7 +46,54 @@ defmodule HerzSchwarmWeb.DashboardLive do
         log: EventLog.entries() |> Enum.take(@log_limit)
       )
 
-    {:ok, socket}
+    {:ok, socket |> badges() |> taps()}
+  end
+
+  defp page(rows, requested) do
+    last = max(1, div(length(rows) + 49, 50))
+    current = requested |> max(1) |> min(last)
+    {Enum.slice(rows, (current - 1) * 50, 50), current, last}
+  end
+
+  defp badges(socket) do
+    a = socket.assigns
+
+    {rows, current, last} =
+      page(MonitorComponents.badge_rows(a.peers, a.metrics.badges), a.badge_page)
+
+    assign(socket, badge_rows: rows, badge_page: current, badge_last: last)
+  end
+
+  defp taps(socket) do
+    a = socket.assigns
+    {rows, current, last} = page(Enum.sort_by(a.taps.badges, &elem(&1, 0)), a.tap_page)
+
+    assign(socket,
+      tap_slice: %{a.taps | badges: Map.new(rows)},
+      tap_page: current,
+      tap_last: last
+    )
+  end
+
+  defp pager(assigns) do
+    ~H"""
+    <nav :if={@last > 1} aria-label={@label} class="flex gap-3 items-center my-3 text-sm">
+      <button
+        type="button"
+        phx-click="page"
+        phx-value-list={@list}
+        phx-value-step="-1"
+        disabled={@page == 1}
+      >Zurück</button> <span>{@label} · Seite {@page} von {@last}</span>
+      <button
+        type="button"
+        phx-click="page"
+        phx-value-list={@list}
+        phx-value-step="1"
+        disabled={@page == @last}
+      >Weiter</button>
+    </nav>
+    """
   end
 
   @impl true
@@ -52,7 +101,6 @@ defmodule HerzSchwarmWeb.DashboardLive do
     assigns =
       assigns
       |> assign(:warnings, MonitorComponents.warnings(assigns.bridge_connected, assigns.metrics))
-      |> assign(:badge_rows, MonitorComponents.badge_rows(assigns.peers, assigns.metrics.badges))
       |> assign(:counter_fields, MonitorComponents.counter_fields())
 
     ~H"""
@@ -61,31 +109,39 @@ defmodule HerzSchwarmWeb.DashboardLive do
         <h1 class="text-2xl font-bold text-pink-400">
           &#x2764;&#xFE0F; Herz-Schwarm Controller
         </h1>
+
         <div class="flex flex-wrap items-center gap-2">
           <span class={"badge #{if @bridge_connected, do: "badge-ok", else: "badge-err"}"}>
             Bridge: {if @bridge_connected, do: "verbunden", else: "getrennt"}
           </span>
+
           <span id="bridge-uptime" class="badge badge-info">
             &#x23F1; Uptime {MonitorComponents.format_duration(@metrics.bridge.uptime_s)}
           </span>
+
           <span id="bridge-heap" class="badge badge-info">
             RAM frei {MonitorComponents.format_heap(@metrics.bridge.free_heap)}
           </span>
+
           <span
             id="bridge-reconnects"
             class={"badge #{if @metrics.counters.reconnects > 0, do: "badge-err", else: "badge-idle"}"}
           >
             Reconnects {@metrics.counters.reconnects}
           </span>
+
           <.link navigate={~p"/bridge-update"} id="bridge-fw-link" class="badge badge-info">
             Bridge-FW {@bridge_fw || "?"}{bridge_ota_suffix(@bridge_ota)} &middot; Update
           </.link>
+
           <.link navigate={~p"/badge-update"} id="badge-update-link" class="badge badge-info">
             Badge-Update
           </.link>
+
           <span class="badge badge-info">
             &#x1F4F1; Peers: {@peer_count}
           </span>
+
           <span class={"badge #{if @active_mode > 0, do: "badge-active", else: "badge-idle"}"}>
             Zuletzt gesendet: {@mode_name}
           </span>
@@ -98,6 +154,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
       <div :if={@warnings != []} id="warn-banner" class="warn-banner mb-6" role="alert">
         <p class="font-semibold mb-1">&#x26A0;&#xFE0F; Achtung</p>
+
         <ul class="list-disc pl-5 text-sm">
           <li :for={w <- @warnings}>{w}</li>
         </ul>
@@ -106,6 +163,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div class="card">
           <h2>&#x26A1; Effekte</h2>
+
           <div class="btn-grid">
             <button
               :for={{mode, name} <- effect_buttons()}
@@ -120,7 +178,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
         <div class="card">
           <h2>&#x1F3B5; Beat-Steuerung</h2>
-          <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
+           <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
           <form id="bpm-form" phx-change="set-bpm" class="flex items-center gap-3 mb-3">
             <label class="text-sm text-gray-400" for="bpm-slider">BPM</label>
             <input
@@ -132,16 +190,18 @@ defmodule HerzSchwarmWeb.DashboardLive do
               phx-debounce="120"
               name="bpm"
               class="flex-1"
-            />
-            <span class="text-lg font-mono w-12 text-right">{@bpm}</span>
+            /> <span class="text-lg font-mono w-12 text-right">{@bpm}</span>
           </form>
+
           <div class="flex gap-2">
             <button class="btn btn-beat flex-1" phx-click="tap-beat">
               &#x1F449; Tap
             </button>
+
             <button :if={@beat_active} class="btn btn-stop flex-1" phx-click="stop-beat">
               &#x23F9; Stop
             </button>
+
             <button :if={!@beat_active} class="btn btn-go flex-1" phx-click="start-beat">
               &#x25B6; Start
             </button>
@@ -152,7 +212,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div class="card">
           <h2>&#x1F3A8; Ambient Farbe (Modus 7)</h2>
-          <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
+           <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
           <form id="color-form" phx-change="set-color" class="flex items-center gap-3 mb-3">
             <input
               id="color-input"
@@ -161,9 +221,9 @@ defmodule HerzSchwarmWeb.DashboardLive do
               phx-debounce="80"
               name="color"
               class="w-12 h-10 rounded cursor-pointer"
-            />
-            <span id="color-hex" class="font-mono text-sm text-gray-400">{@color_hex}</span>
+            /> <span id="color-hex" class="font-mono text-sm text-gray-400">{@color_hex}</span>
           </form>
+
           <button class="btn btn-ambient w-full" phx-click="effect" phx-value-mode="7">
             Ambient senden
           </button>
@@ -171,10 +231,12 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
         <div class="card">
           <h2>&#x1F4E1; Schnellaktionen</h2>
+
           <div class="flex flex-col gap-2">
             <button class="btn btn-stop w-full" phx-click="stop-all">
               &#x23F9; Alle Effekte auf den Badges stoppen
             </button>
+
             <button
               :if={@wave_active}
               class="btn btn-stop w-full"
@@ -182,6 +244,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
             >
               &#x23F9; Welle stoppen
             </button>
+
             <button
               :if={!@wave_active}
               class="btn btn-wave w-full"
@@ -190,6 +253,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
             >
               &#x1F30A; Welle senden
             </button>
+
             <button class="btn btn-virus w-full" phx-click="effect" phx-value-mode="1">
               &#x26A1; Virus senden
             </button>
@@ -199,21 +263,29 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
       <div class="card mb-6">
         <h2>&#x1F50E; Badges</h2>
+         <.pager list="badge" label="Badges" page={@badge_page} last={@badge_last} />
         <p :if={@badge_rows == []} class="text-sm text-gray-400">
           Keine Badges in Funkreichweite der Bridge (Liste aktualisiert alle 5 s).
         </p>
+
         <div :if={@badge_rows != []} class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr class="text-left text-gray-400">
                 <th class="py-1">MAC</th>
+
                 <th>RSSI</th>
+
                 <th>Alter</th>
+
                 <th>RSSI-Verlauf</th>
+
                 <th>FW</th>
+
                 <th></th>
               </tr>
             </thead>
+
             <tbody>
               <tr
                 :for={r <- @badge_rows}
@@ -221,8 +293,11 @@ defmodule HerzSchwarmWeb.DashboardLive do
                 class={"border-t border-gray-800 #{if !r.online, do: "row-offline"}"}
               >
                 <td class="py-1 font-mono whitespace-nowrap">{r.mac}</td>
+
                 <td class="font-mono whitespace-nowrap">{MonitorComponents.format_rssi(r.rssi)}</td>
+
                 <td class="font-mono whitespace-nowrap">{MonitorComponents.format_age(r.age_s)}</td>
+
                 <td>
                   <span
                     class="inline-flex items-center gap-2"
@@ -236,7 +311,9 @@ defmodule HerzSchwarmWeb.DashboardLive do
                     </span>
                   </span>
                 </td>
+
                 <td class="font-mono">{r.fw}</td>
+
                 <td class="text-right whitespace-nowrap">
                   <button
                     :if={r.online && can_identify?(r.fw)}
@@ -246,7 +323,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
                   >
                     🔎 Finden
                   </button>
-                  <span :if={!r.online} class="text-xs text-gray-500">offline</span>
+                   <span :if={!r.online} class="text-xs text-gray-500">offline</span>
                   <span :if={r.online && !can_identify?(r.fw)} class="text-xs text-gray-500">
                     FW &lt; 1.3
                   </span>
@@ -255,14 +332,17 @@ defmodule HerzSchwarmWeb.DashboardLive do
             </tbody>
           </table>
         </div>
+
         <p :if={@find_msg} class="text-sm text-gray-400 mt-2">{@find_msg}</p>
       </div>
 
       <div class="card mb-6">
         <h2>&#x1F4CA; Zähler</h2>
+
         <dl id="counters" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           <div :for={{key, label} <- @counter_fields}>
             <dt class="text-gray-400">{label}</dt>
+
             <dd class={"font-mono text-lg #{if key == :errors and @metrics.counters.errors > 0, do: "text-red-400"}"}>
               {@metrics.counters[key]}
             </dd>
@@ -272,21 +352,24 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
       <div class="card mb-6">
         <h2>&#x1F4AF; Tap-Counter</h2>
-        <MonitorComponents.tap_card taps={@taps} />
+         <MonitorComponents.tap_card taps={@tap_slice} />
+        <.pager list="tap" label="Taps" page={@tap_page} last={@tap_last} />
       </div>
 
       <div class="card mb-6">
         <div class="flex items-center justify-between mb-3">
           <h2 class="mb-0">&#x1F4CB; Log</h2>
+
           <.link navigate={~p"/diagnose"} id="diagnose-link" class="badge badge-info">
             Diagnose &rarr;
           </.link>
         </div>
-        <MonitorComponents.log_list entries={@log} id="log-panel" />
+         <MonitorComponents.log_list entries={@log} id="log-panel" />
       </div>
 
       <div class="card">
         <h2>&#x1F4CB; Zone-Hinweis</h2>
+
         <p class="text-sm text-gray-400">
           Zonen-Farben sind compile-time im Badge-Firmware festgelegt: <span class="text-red-400">Nah (&gt; -55 dBm) = Rot</span>, <span class="text-yellow-400">Mitte (&gt; -75 dBm) = Gelb</span>, <span class="text-blue-400">Fern (&le; -75 dBm) = Blau</span>.
           Modus 6 l&ouml;st bei allen Badges gleichzeitig aus; die Farbe wird per RSSI gew&auml;hlt.
@@ -303,6 +386,18 @@ defmodule HerzSchwarmWeb.DashboardLive do
   # --- Events ---
 
   @impl true
+  def handle_event("page", %{"list" => list, "step" => step}, socket)
+      when step in ["1", "-1"] and list in ["badge", "tap"] do
+    delta = String.to_integer(step)
+
+    case list do
+      "badge" -> {:noreply, socket |> update(:badge_page, &(&1 + delta)) |> badges()}
+      "tap" -> {:noreply, socket |> update(:tap_page, &(&1 + delta)) |> taps()}
+    end
+  end
+
+  def handle_event("page", _, socket), do: {:noreply, socket}
+
   def handle_event("effect", %{"mode" => mode_str}, socket) do
     mode = String.to_integer(mode_str)
 
@@ -396,7 +491,8 @@ defmodule HerzSchwarmWeb.DashboardLive do
        # Bei getrennter Bridge ist last_pong nil -> FW/OTA-Anzeige wird geleert
        bridge_fw: bridge_fw(status.last_pong),
        bridge_ota: bridge_ota(status.last_pong)
-     )}
+     )
+     |> badges()}
   end
 
   def handle_info({:bridge, :connected}, socket) do
@@ -412,7 +508,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
   end
 
   def handle_info({:metrics, snapshot}, socket) do
-    {:noreply, assign(socket, metrics: MonitorComponents.normalize(snapshot))}
+    {:noreply, assign(socket, metrics: MonitorComponents.normalize(snapshot)) |> badges()}
   end
 
   def handle_info({:event, entry}, socket) do
@@ -420,7 +516,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
   end
 
   def handle_info({:taps, taps}, socket) do
-    {:noreply, assign(socket, taps: taps)}
+    {:noreply, assign(socket, taps: taps) |> taps()}
   end
 
   # --- Helpers ---

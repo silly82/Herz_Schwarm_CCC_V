@@ -24,13 +24,14 @@ defmodule HerzSchwarm.PeerTracker do
   @sweep_ms 1_000
 
   # Obergrenze fuer einen Peer-Batch (mehr Badges gibt es im Schwarm nicht).
-  @max_peers 64
+  @max_peers 1_000
 
   alias HerzSchwarm.{Bridge, EventLog, Metrics}
 
   defstruct [
     :bridge_connected,
     :peer_count,
+    :batch,
     :last_pong,
     peers: [],
     pending: [],
@@ -87,7 +88,7 @@ defmodule HerzSchwarm.PeerTracker do
 
   @impl true
   def handle_call(:get_status, _from, state) do
-    {:reply, state |> Map.from_struct() |> Map.delete(:offline), state}
+    {:reply, state |> Map.from_struct() |> Map.drop([:offline, :batch]), state}
   end
 
   @impl true
@@ -105,6 +106,7 @@ defmodule HerzSchwarm.PeerTracker do
         peer_count: 0,
         last_pong: nil,
         peers: [],
+        batch: nil,
         pending: [],
         offline: MapSet.new()
     }
@@ -123,11 +125,41 @@ defmodule HerzSchwarm.PeerTracker do
       | bridge_connected: true,
         peer_count: pong["peers"] || 0,
         last_pong: pong,
-        pending: []
+        batch: if(pong["streaming"], do: state.batch),
+        pending: if(pong["streaming"], do: state.pending, else: [])
     }
 
     broadcast_status(state)
     {:noreply, state}
+  end
+
+  # Ab Bridge 0.7 werden ganze Gruppen erst nach dem Abschluss sichtbar.
+  def handle_info({:bridge, %{"evt" => "peer_batch"} = msg}, state) do
+    batch = append_batch(state.batch, msg)
+    {:noreply, %{state | batch: batch, pending: []}}
+  end
+
+  def handle_info({:bridge, %{"evt" => "peers", "batch" => 1} = msg}, state) do
+    seq = msg["seq"]
+    n = msg["n"]
+
+    rows =
+      case state.batch do
+        {^seq, rows} when map_size(rows) == n -> Map.values(rows)
+        nil when n == 0 and is_integer(seq) -> []
+        _ -> nil
+      end
+
+    state = %{state | batch: nil, pending: []}
+
+    if rows do
+      for p <- rows, do: Metrics.add_rssi(p.mac, p.rssi, p.fw, p.age_ms)
+      state = %{state | peers: Enum.sort_by(rows, & &1.mac), peer_count: n}
+      broadcast_status(state)
+      {:noreply, state}
+    else
+      {:noreply, state}
+    end
   end
 
   def handle_info({:bridge, %{"evt" => "peer", "mac" => mac} = p}, state) do
@@ -166,6 +198,44 @@ defmodule HerzSchwarm.PeerTracker do
     Process.send_after(self(), :sweep, @sweep_ms)
     {:noreply, if(state.bridge_connected, do: sweep_offline(state), else: state)}
   end
+
+  defp append_batch(batch, %{"seq" => seq, "at" => at, "rows" => rows})
+       when is_integer(seq) and is_list(rows) and length(rows) in 1..4 do
+    current = if at == 0 and not match?({^seq, _}, batch), do: {seq, %{}}, else: batch
+
+    with {^seq, acc} when map_size(acc) === at and at + length(rows) <= @max_peers <- current do
+      Enum.reduce_while(rows, current, fn row, {_, seen} ->
+        case decode_row(row) do
+          %{mac: mac} = peer when not is_map_key(seen, mac) ->
+            {:cont, {seq, Map.put(seen, mac, peer)}}
+
+          _ ->
+            {:halt, :invalid}
+        end
+      end)
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp append_batch(_, _), do: :invalid
+
+  defp decode_row([hex, rssi, fw, debug, age])
+       when is_binary(hex) and byte_size(hex) == 12 and rssi in -128..127 and
+              is_binary(fw) and debug in 0..255 and age in 0..4_294_967_295 do
+    if hex =~ ~r/\A[0-9A-F]{12}\z/ do
+      mac = Enum.join(for(<<pair::binary-size(2) <- hex>>, do: pair), ":")
+
+      version =
+        if debug in 1..99,
+          do: fw <> "+debug." <> String.pad_leading(to_string(debug), 2, "0"),
+          else: fw
+
+      %{mac: mac, rssi: rssi, fw: version, age_ms: age}
+    end
+  end
+
+  defp decode_row(_), do: nil
 
   # Offline-Uebergaenge protokollieren (nur Aenderungen gegenueber dem letzten Sweep).
   defp sweep_offline(state) do

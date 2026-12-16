@@ -65,8 +65,9 @@
 
 #define CCC_CHANNEL     13
 #include "SwarmProtocol.h"
+#include "PeerStream.h"
 #define BRIDGE_FW_MAJOR 0
-#define BRIDGE_FW_MINOR 6
+#define BRIDGE_FW_MINOR 7
 #define BRIDGE_FW_PATCH 0  // 0.5.0: Kommando "badge_ota" (Funk-Update der Badges auslösen, Modus 13); 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: Basisstation zählt nicht mehr als Station (keine unnötigen Retries, nicht in der Badge-Liste); 0.4.0: Tap-Counter (Modus 11) → UART-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, endlose Effekte)
 
 #define MAX_JSON_LEN    256
@@ -77,10 +78,11 @@
 #define OTA_IDLE_TIMEOUT_MS 30000  // kein Chunk/Kommando mehr → Update verwerfen, damit "busy" nie hängen bleibt
 #define OTA_MAX_BAD_CHUNKS  5      // so viele fehlerhafte Chunks in Folge → Update abbrechen
 
-#define MAX_STATIONS      32     // Obergrenze gleichzeitig bekannter Stationen; veraltete Slots werden wiederverwendet
+static PeerStream peerStream;
+static constexpr int MAX_STATIONS = PeerStream::capacity;
 #define ACK_TIMEOUT_MS    150    // Wartezeit auf Acks bevor ggf. erneut gebroadcastet wird
 #define MAX_RETRIES       2      // max. Re-Broadcasts pro Effekt (1 initial + 2 Retries)
-#define STATION_STALE_MS  5000   // Station gilt nach dieser Inaktivität als offline (Badges senden mit 20 Hz)
+#define STATION_STALE_MS  5000   // Station gilt nach dieser Inaktivität als offline (Badges senden mit 1 bis 20 Hz)
 #define IDENTIFY_REPEATS   3     // Funk ist verlustbehaftet; Badge dedupliziert per virusID
 // Funk-Update der Badges (Badge-FW >= 1.7): fertig signiertes Paket aus der App, hier nur durchgereicht.
 // 54 Byte = SyncPacket + Zielversion(3) + IP(4) + Port(2) + Größe(4) + MD5(16) + HMAC-Tag(8)
@@ -177,7 +179,7 @@ static int findOrAddStation(const uint8_t *mac) {
         if (memcmp(knownStations[i].mac, mac, 6) == 0) {
             return i;
         }
-        if (staleSlot < 0 && now - knownStations[i].lastSeenMs > STATION_STALE_MS) {
+        if (staleSlot < 0 && knownStations[i].taps <= knownStations[i].tapsSent && now - knownStations[i].lastSeenMs > STATION_STALE_MS) {
             staleSlot = i;
         }
     }
@@ -193,13 +195,14 @@ static int findOrAddStation(const uint8_t *mac) {
     knownStations[idx].ackedRound = false;
     knownStations[idx].lastSeenMs = now;
     knownStations[idx].hasVer = false;
+    knownStations[idx].rssi = 0;
+    memset(knownStations[idx].ver, 0, sizeof(knownStations[idx].ver));
     knownStations[idx].taps = 0;
     knownStations[idx].tapsSent = 0;
     return idx;
 }
 
-static int countAliveStations() {
-    uint32_t now = millis();
+static int countAliveStations(uint32_t now) {
     int count = 0;
     for (int i = 0; i < knownStationsCount; i++) {
         if (now - knownStations[i].lastSeenMs <= STATION_STALE_MS) {
@@ -209,10 +212,10 @@ static int countAliveStations() {
     return count;
 }
 
-static int countAckedRound() {
+static int countAckedRound(uint32_t now) {
     int count = 0;
     for (int i = 0; i < knownStationsCount; i++) {
-        if (knownStations[i].ackedRound) {
+        if (knownStations[i].ackedRound && now - knownStations[i].lastSeenMs <= STATION_STALE_MS) {
             count++;
         }
     }
@@ -299,11 +302,14 @@ static void emitTapEvent() {
     uint8_t mac[6];
     uint32_t count = 0;
     portENTER_CRITICAL(&stationMux);
-    for (int i = 0; i < knownStationsCount; i++) {
+    static int cursor = 0;
+    for (int j = 0; j < knownStationsCount; ++j) {
+        int i = (cursor + j) % knownStationsCount;
         if (knownStations[i].taps > knownStations[i].tapsSent) {
             memcpy(mac, knownStations[i].mac, 6);
             count = knownStations[i].taps;
             knownStations[i].tapsSent = count;
+            cursor = i + 1;
             break;
         }
     }
@@ -322,10 +328,12 @@ static void emitTapEvent() {
 static void sendPong() {
     JsonDocument doc;
     doc["evt"] = "pong";
+    if (peerStream.busy()) doc["streaming"] = true;
     portENTER_CRITICAL(&stationMux);
-    int alive = countAliveStations();
+    int alive = countAliveStations(millis());
     portEXIT_CRITICAL(&stationMux);
     doc["peers"] = alive;
+    doc["capacity"] = MAX_STATIONS;
     doc["uptime"] = (uint32_t)(millis() / 1000);
     doc["free_heap"] = ESP.getFreeHeap();
     char fw[12];
@@ -335,43 +343,22 @@ static void sendPong() {
     sendJson(doc);
 }
 
-// Eine Zeile pro aktiver Station, danach {"evt":"peers","n":…} als Listenende.
-static void sendPeers(uint32_t seq) {
-    Station snap[MAX_STATIONS];
-    int n = 0;
-    uint32_t now;
+// Nur Kopieren unter stationMux. Das Senden findet später in loop() statt.
+static void startPeers(uint32_t seq, bool compact) {
     portENTER_CRITICAL(&stationMux);
-    now = millis();
-    for (int i = 0; i < knownStationsCount; i++) {
-        if (now - knownStations[i].lastSeenMs <= STATION_STALE_MS) {
-            snap[n++] = knownStations[i];
-        }
+    uint32_t now = millis();
+    peerStream.begin(seq, compact, now);
+    for (int i = 0; i < knownStationsCount; ++i) {
+        const Station &s = knownStations[i];
+        if (now - s.lastSeenMs <= STATION_STALE_MS)
+            peerStream.add(s.mac, s.rssi, s.ver, s.hasVer, s.lastSeenMs);
     }
     portEXIT_CRITICAL(&stationMux);
+}
 
-    for (int i = 0; i < n; i++) {
-        char mac[18], fw[12];
-        snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
-                 snap[i].mac[0], snap[i].mac[1], snap[i].mac[2], snap[i].mac[3], snap[i].mac[4], snap[i].mac[5]);
-        if (snap[i].hasVer) {
-            snprintf(fw, sizeof(fw), "%u.%u.%u", snap[i].ver[0], snap[i].ver[1], snap[i].ver[2]);
-        } else {
-            strcpy(fw, "?");
-        }
-        JsonDocument doc;
-        doc["evt"] = "peer";
-        doc["mac"] = mac;
-        doc["rssi"] = snap[i].rssi;
-        doc["fw"] = fw;
-        if (snap[i].hasVer) doc["debug"] = snap[i].ver[3];
-        doc["age"] = now - snap[i].lastSeenMs;
-        sendJson(doc);
-    }
-    JsonDocument end;
-    end["evt"] = "peers";
-    end["seq"] = seq;
-    end["n"] = n;
-    sendJson(end);
+static void emitPeerLine() {
+    char out[256];
+    if (peerStream.line(millis(), out)) Serial.println(out);
 }
 
 static bool parseMac(const char *s, uint8_t out[6]) {
@@ -437,6 +424,7 @@ static void handleOtaBegin(JsonDocument &doc, uint32_t seq) {
         Update.abort();
         return;
     }
+    peerStream.cancel();
     otaActive = true;
     otaState = OTA_WRITING;
     otaSize = size;
@@ -605,7 +593,7 @@ static void handleCommand(const char *json) {
         sendPong();
     }
     else if (strcmp(cmd, "peers") == 0) {
-        sendPeers(seq);
+        if (!otaActive && !peerStream.busy()) startPeers(seq, (doc["batch"] | 0) == 1);
     }
     else if (strcmp(cmd, "identify") == 0) {
         uint8_t mac[6];
@@ -712,7 +700,10 @@ void loop() {
         }
     }
 
-    emitTapEvent();
+    if (!otaActive) {
+        emitTapEvent();
+        emitPeerLine();
+    }
 
     // Verwaistes Update (App weg, Kabel gezogen) nach Timeout verwerfen
     if (otaActive && millis() - otaLastActivityMs > OTA_IDLE_TIMEOUT_MS) {
@@ -720,11 +711,12 @@ void loop() {
         sendLog("ota timeout, aborted");
     }
 
-    if (pendingActive) {
+    if (pendingActive && millis() - pendingSentAt >= ACK_TIMEOUT_MS) {
         bool resend = false;
         portENTER_CRITICAL(&stationMux);
-        int aliveCount = countAliveStations();
-        int ackedCount = countAckedRound();
+        const uint32_t ackNow = millis();
+        int aliveCount = countAliveStations(ackNow);
+        int ackedCount = countAckedRound(ackNow);
         bool allAcked = (aliveCount > 0) && (ackedCount >= aliveCount);
 
         if (allAcked) {

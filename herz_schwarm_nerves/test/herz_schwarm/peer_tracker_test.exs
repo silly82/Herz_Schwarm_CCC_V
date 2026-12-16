@@ -40,7 +40,15 @@ defmodule HerzSchwarm.PeerTrackerMonitoringTest do
   end
 
   test "Debug-Build behält die Patchversion und ist vom Release unterscheidbar" do
-    info = %{"evt" => "peer", "mac" => @mac, "fw" => "1.9.0", "debug" => 1, "rssi" => -60, "age" => 10}
+    info = %{
+      "evt" => "peer",
+      "mac" => @mac,
+      "fw" => "1.9.0",
+      "debug" => 1,
+      "rssi" => -60,
+      "age" => 10
+    }
+
     send(PeerTracker, {:bridge, info})
     send(PeerTracker, {:bridge, %{"evt" => "peers"}})
     assert [%{fw: "1.9.0+debug.01"}] = PeerTracker.get_status().peers
@@ -84,21 +92,47 @@ defmodule HerzSchwarm.PeerTrackerMonitoringTest do
     assert messages() == []
   end
 
-  defp mac_n(n), do: "A0:F2:62:EC:#{String.pad_leading(Integer.to_string(n, 16), 2, "0")}:00"
+  defp mac_n(i),
+    do: "00:00:00:00:" <> Base.encode16(<<div(i, 256)>>) <> ":" <> Base.encode16(<<rem(i, 256)>>)
+
+  test "kompakte Gruppen werden nur vollständig übernommen" do
+    row = ["A0F262EC3BB4", -60, "1.10.0", 1, 123]
+    part = %{"evt" => "peer_batch", "at" => 0, "seq" => 7, "rows" => [row]}
+    finish = %{"evt" => "peers", "seq" => 7, "batch" => 1, "n" => 1}
+    send(PeerTracker, {:bridge, part})
+    assert PeerTracker.get_status().peers == []
+    assert Metrics.snapshot().badges == %{}
+    send(PeerTracker, {:bridge, finish})
+    assert [%{mac: @mac, fw: "1.10.0+debug.01"}] = peers = PeerTracker.get_status().peers
+
+    for bad <- [
+          %{part | "at" => 4},
+          %{part | "rows" => [row, row]},
+          %{part | "rows" => [[]]},
+          %{part | "seq" => 8}
+        ] do
+      send(PeerTracker, {:bridge, bad})
+      send(PeerTracker, {:bridge, finish})
+      assert PeerTracker.get_status().peers == peers
+    end
+
+    send(PeerTracker, {:bridge, %{finish | "n" => 0}})
+    assert PeerTracker.get_status().peers == []
+  end
 
   defp pong, do: send(PeerTracker, {:bridge, %{"evt" => "pong", "peers" => 0}})
   defp peers_marker, do: send(PeerTracker, {:bridge, %{"evt" => "peers"}})
 
-  test "verlorener peers-Marker: Batch bleibt auf 64 begrenzt, neueste bleiben" do
-    for n <- 1..100, do: peer(mac_n(n), -70, 100)
+  test "verlorener peers-Marker: Batch bleibt auf 1000 begrenzt, neueste bleiben" do
+    for n <- 1..1001, do: peer(mac_n(n), -70, 100)
     PeerTracker.get_status()
 
     peers_marker()
     peers = PeerTracker.get_status().peers
 
-    assert length(peers) == 64
+    assert length(peers) == 1000
     macs = Enum.map(peers, & &1.mac)
-    assert mac_n(100) in macs
+    assert mac_n(1001) in macs
     refute mac_n(1) in macs
   end
 

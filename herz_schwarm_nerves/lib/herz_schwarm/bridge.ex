@@ -156,7 +156,7 @@ defmodule HerzSchwarm.Bridge do
     # status -> pong (Anzahl), peers -> eine "peer"-Zeile je Badge + "peers" als Ende
     seq = state.seq + 2
     state.write.(state.uart_pid, Jason.encode!(%{cmd: "status", seq: seq - 1}) <> "\n")
-    state.write.(state.uart_pid, Jason.encode!(%{cmd: "peers", seq: seq}) <> "\n")
+    state.write.(state.uart_pid, Jason.encode!(%{cmd: "peers", seq: seq, batch: 1}) <> "\n")
     {:noreply, schedule_poll(%{state | seq: seq})}
   end
 

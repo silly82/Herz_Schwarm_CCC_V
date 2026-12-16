@@ -83,15 +83,19 @@ defmodule HerzSchwarm.MetricsTest do
     assert b.samples == [] and b.rssi_last == nil and b.rssi_avg == nil
   end
 
-  test "Badge-Anzahl ist begrenzt (64), aeltestes Badge faellt heraus" do
-    for i <- 1..70 do
-      Metrics.add_rssi("00:00:00:00:00:" <> Base.encode16(<<i>>), -70, nil, 10_000 - i)
+  test "Badge-Anzahl ist begrenzt (1000), aeltestes Badge faellt heraus" do
+    mac = fn i ->
+      "00:00:00:00:" <> Base.encode16(<<div(i, 256)>>) <> ":" <> Base.encode16(<<rem(i, 256)>>)
+    end
+
+    for i <- 1..1006 do
+      Metrics.add_rssi(mac.(i), -70, nil, 10_000 - i)
     end
 
     badges = Metrics.snapshot().badges
-    assert map_size(badges) == 64
+    assert map_size(badges) == 1000
     refute Map.has_key?(badges, "00:00:00:00:00:01")
-    assert Map.has_key?(badges, "00:00:00:00:00:" <> Base.encode16(<<70>>))
+    assert Map.has_key?(badges, mac.(1006))
   end
 
   test "Offline-Erkennung ueber Alter; Badge bleibt mit online: false erhalten" do

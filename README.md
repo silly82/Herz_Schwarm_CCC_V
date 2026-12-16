@@ -7,6 +7,18 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
+### USB-Bridge 0.7.0 und Dashboard 0.5.0
+
+Die Bridge hält bis zu 512 Stationen. Die App fragt alle fünf Sekunden mit
+"batch":1 ab und übernimmt die Liste erst nach Prüfung von Sequenz, Reihenfolge,
+eindeutigen MACs und Anzahl. Ohne diese Option bleibt das Einzelzeilenformat verfügbar.
+Bei vier Einträgen alle 20 ms braucht die Simulation für 512 Einträge 2,56 s bis
+zur Abschlusszeile. USB-Latenz, Funklast und parallele Befehle kommen am Gerät hinzu.
+
+Messwerte und Tap-Zähler speichern jeweils bis zu 1.000 MACs. Das Dashboard zeigt
+50 Einträge je Seite. Die Tap-Summe und der Reset gelten für alle Seiten.
+Diese Speichergrenzen sind keine Zusage zur gleichzeitig erreichbaren Funkkapazität.
+
 ### Entwicklung 1.10.0 · adaptive Synchronisation
 
 Das Badge wählt seine Senderate nach der Zahl der **direkt gehörten anderen Badges**.
@@ -442,8 +454,8 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 |-------|-------|-------------|---------|
 | Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.10.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
-| Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.4.0 |
+| Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.5.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).

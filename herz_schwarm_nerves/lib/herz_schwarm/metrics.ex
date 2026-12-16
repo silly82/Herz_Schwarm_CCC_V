@@ -3,7 +3,7 @@ defmodule HerzSchwarm.Metrics do
   Laufende Kennzahlen: Zaehler, Bridge-Zustand und RSSI-Historie je Badge.
 
   Alles lebt nur im Speicher (keine Persistenz) und ist begrenzt:
-  je Badge die letzten 60 RSSI-Werte, hoechstens 64 Badges (bei Ueberlauf
+  je Badge die letzten 60 RSSI-Werte, hoechstens 1000 Badges (bei Ueberlauf
   fliegt das am laengsten nicht gesehene Badge heraus).
 
   ## Snapshot
@@ -43,7 +43,7 @@ defmodule HerzSchwarm.Metrics do
   @publish_interval_ms 500
   @tick_ms 1_000
   @rssi_samples 60
-  @max_badges 64
+  @max_badges 1000
   @counters [
     :commands_sent,
     :acks,

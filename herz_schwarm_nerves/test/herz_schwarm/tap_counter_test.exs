@@ -78,17 +78,12 @@ defmodule HerzSchwarm.TapCounterTest do
       assert %{total: 0, badges: %{}, updated_at: nil} = TapCounter.state(name)
     end
 
-    test "Speicher ist auf 64 MACs begrenzt" do
+    test "Speicher ist auf 1000 MACs begrenzt" do
       name = start_tc()
 
-      for i <- 1..70 do
-        send(
-          name,
-          tap_evt("00:00:00:00:00:#{String.pad_leading(Integer.to_string(i, 16), 2, "0")}", 1)
-        )
-      end
+      for i <- 1..1006, do: send(name, tap_evt(mac(i), 1))
 
-      assert map_size(sync(name).badges) == 64
+      assert map_size(sync(name).badges) == 1000
     end
 
     test "je 100 Taps eines Badges gibt es einen EventLog-Meilenstein" do
@@ -210,45 +205,45 @@ defmodule HerzSchwarm.TapCounterTest do
     test "Verdraengung senkt die Gesamtsumme nicht" do
       name = start_tc()
 
-      for i <- 1..64, do: send(name, tap_evt(mac(i), 2))
-      assert sync(name).total == 128
+      for i <- 1..1000, do: send(name, tap_evt(mac(i), 2))
+      assert sync(name).total == 2000
 
-      send(name, tap_evt(mac(65), 1))
+      send(name, tap_evt(mac(1001), 1))
       state = sync(name)
-      assert map_size(state.badges) == 64
-      assert state.total == 129
+      assert map_size(state.badges) == 1000
+      assert state.total == 2001
     end
 
     test "verdraengtes Badge meldet sich wieder: keine Doppelzaehlung, nur neue Taps zaehlen" do
       name = start_tc()
 
       send(name, tap_evt(@mac, 5))
-      for i <- 2..64, do: send(name, tap_evt(mac(i), 1))
-      assert sync(name).total == 68
+      for i <- 2..1000, do: send(name, tap_evt(mac(i), 1))
+      assert sync(name).total == 1004
 
       # @mac ist das am laengsten nicht gesehene Badge und fliegt raus.
-      send(name, tap_evt(mac(65), 1))
+      send(name, tap_evt(mac(1001), 1))
       state = sync(name)
       refute Map.has_key?(state.badges, @mac)
-      assert state.total == 69
+      assert state.total == 1005
 
       # Alter Rohstand erneut: nichts zaehlt doppelt.
       send(name, tap_evt(@mac, 5))
-      assert sync(name).total == 69
+      assert sync(name).total == 1005
 
       # Zwei neue Taps seit dem Verdraengen: +2.
       send(name, tap_evt(@mac, 7))
       state = sync(name)
       assert count(state, @mac) == 2
-      assert state.total == 71
+      assert state.total == 1007
     end
 
     test "reset/1 setzt auch den verdraengten Anteil auf 0" do
       name = start_tc()
 
       send(name, tap_evt(@mac, 5))
-      for i <- 2..65, do: send(name, tap_evt(mac(i), 1))
-      assert sync(name).total == 69
+      for i <- 2..1001, do: send(name, tap_evt(mac(i), 1))
+      assert sync(name).total == 1005
 
       TapCounter.reset(name)
       assert TapCounter.state(name).total == 0
@@ -263,8 +258,8 @@ defmodule HerzSchwarm.TapCounterTest do
       name = start_tc(path: path)
 
       send(name, tap_evt(@mac, 5))
-      for i <- 2..65, do: send(name, tap_evt(mac(i), 1))
-      assert sync(name).total == 69
+      for i <- 2..1001, do: send(name, tap_evt(mac(i), 1))
+      assert sync(name).total == 1005
       stop_supervised!(TapCounter)
 
       data = path |> File.read!() |> Jason.decode!()
@@ -272,13 +267,13 @@ defmodule HerzSchwarm.TapCounterTest do
       assert data["retired"] == %{@mac => 5}
 
       name2 = start_tc(path: path)
-      assert TapCounter.state(name2).total == 69
+      assert TapCounter.state(name2).total == 1005
 
       # Verdraengtes Badge nach Neustart: keine Doppelzaehlung.
       send(name2, tap_evt(@mac, 5))
-      assert sync(name2).total == 69
+      assert sync(name2).total == 1005
       send(name2, tap_evt(@mac, 6))
-      assert sync(name2).total == 70
+      assert sync(name2).total == 1006
     end
 
     @tag :tmp_dir
@@ -327,7 +322,7 @@ defmodule HerzSchwarm.TapCounterTest do
   end
 
   defp mac(i) do
-    "00:00:00:00:00:" <> String.pad_leading(Integer.to_string(i, 16), 2, "0")
+    "00:00:00:00:" <> Base.encode16(<<div(i, 256)>>) <> ":" <> Base.encode16(<<rem(i, 256)>>)
   end
 
   defp read_raw(path) do
