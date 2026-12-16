@@ -7,12 +7,12 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
-## Integration 1.9.0
+### Integration 1.9.0
 
 Dieser Stand ist für Tests vorgesehen. Die [Release-Matrix](release.json) beschreibt die zusammengehörigen Versionen.
-Mit **python scripts/check_release.py** im Projektordner die Versionen und das Funkformat prüfen.
+Mit `python scripts/check_release.py` im Projektordner die Versionen und das Funkformat prüfen.
 Die gemeinsame Paketdefinition steht in [SwarmProtocol.h](SwarmProtocol.h). Nach Änderungen mit
-**python scripts/check_release.py --sync** die Kopien in den beiden Arduino-Unterprojekten aktualisieren und mit einchecken.
+`python scripts/check_release.py --sync` die Kopien in den beiden Arduino-Unterprojekten aktualisieren und mit einchecken.
 Das Funkformat bleibt bei Version 1. Der 17-Byte-Kopf und der 54-Byte-OTA-Auslöser bleiben unverändert.
 
 Ein Tap-Relay puffert 25 verschiedene Absender. Die bisherige Begrenzung der Funklast bleibt erhalten.
@@ -65,7 +65,7 @@ A swarm of 8x8 LED heart badges based on the **Waveshare ESP32-S3-Matrix**. They
 - **Tap counter (BOOT button, badge FW 1.5.0+):** Short BOOT presses (**≤ 250 ms** — the same events that count as a dot in morse input; morse itself is unchanged) are counted and reported as mode `11` (`virusID` = counter, monotonic; sent 3× at 60 ms spacing plus a re-send after 1.2 s, and once at boot). Other badges relay foreign tap packets with limited rebroadcast (**23 bytes** with the origin MAC appended) and keep the highest value per MAC (dedup). The counter is persisted to NVS with throttling (namespace `hstap`, normally at most once every 30 s). Since 1.9.0 the relay queues up to 25 senders and retains the highest count per MAC. The badge saves pending taps before OTA and retries once after 30 s if saving fails. A second failure cancels the update. Sudden power loss can still erase unsaved taps. In the Nerves app the chain ends on a **Tap-Counter card** (total and per badge, reset with confirmation — reset only zeroes the display, badge counters keep running).
 - **Stop all (mode `12`, badge FW 1.5.0+):** Global stop. From badge FW 1.6.0 / base station 0.4.2 / bridge 0.4.2 / app 0.2.2 every stop carries its own id in `virusID` and takes effect exactly once per badge, so a late echo can no longer switch off an effect started after the stop (`virusID = 0` from older senders is still understood, without that protection). Badges deactivate all effect slots except identify and relay the stop with limited rebroadcast (max. 3 sends, ~60 ms apart, then a 1000 ms lock — same pattern as the wave stop). Reachable via the dashboard button "Alle Effekte auf den Badges stoppen", the base station button "⏹ Alle stoppen", `POST /api/effect?m=12`, or MQTT payload `12`.
 - **Motion sensor (badge FW 1.8.0+):** Shaking the badge makes the heart flutter with white sparks for 1.5 s. Optional: "heart always upright" and dimming at rest (both off by default). Not yet tested on hardware — see *Bewegungssensor* (German).
-- **Over-the-air update (badge FW 1.7.0+):** Badges download new firmware over Wi-Fi themselves, triggered through the swarm radio from the app page `/badge-update` (mode `13`, protected by a shared key). Only in builds with `ota_secret.h`; not yet tested on hardware — see *Funk-Update der Badges* (German).
+- **Over-the-air update (badge FW 1.7.0+):** Badges download new firmware over Wi-Fi themselves, triggered through the swarm radio from the app page `/badge-update` (mode `13`, protected by a shared key). App 0.4.0 requires an OTA-enabled release image with both markers (badge 1.9.0+). Older target images, USB-only builds and debug builds are rejected. Hardware testing is pending — see *Funk-Update der Badges* (German).
 - **Nerves Controller (Raspberry Pi):** Optional Elixir/Nerves app (`herz_schwarm_nerves/`) controls the swarm via a USB ESP32 bridge (ESP-NOW). LiveView web-UI for effect control, beat tap-tempo, ambient color picker. Coexists with the base station on channel 13. From app 0.2.0 / bridge 0.3.0 the **`/bridge-update`** page pushes new bridge firmware via **UART-OTA** over the existing USB cable (no Wi-Fi, no `esptool`) — existing bridge devices first need one USB flash with the new `min_spiffs` partition scheme. **Security note:** the `/bridge-update` page has **no login** — anyone who can reach the app on the network can upload and flash bridge firmware. Run the app only in a trusted network or restrict access at the network level (firewall/VPN/LAN segment); there is deliberately no login yet, unlike the base station's OTA, which uses HTTP Basic Auth. From app 0.2.0 / bridge 0.4.0 the dashboard also shows a **Tap-Counter card** (mode `11`) and an "Alle Effekte auf den Badges stoppen" button (mode `12`); the BPM slider and color picker now sit inside forms (`phx-change` does not fire on standalone inputs outside a form, so tempo and color changes never arrived), and moving the tempo slider no longer starts the beat (start only via "Start"). From app 0.3.0 / bridge 0.5.0 the **`/badge-update`** page triggers the over-the-air update of the badges (also without login; a trigger additionally needs the shared key `BADGE_OTA_KEY` on the server). The app also serves the diagnosis page **`/diagnose`** (monitoring: counters, bridge state, log panel, badge metrics). The app currently runs on plain **Raspberry Pi OS (Debian 13, aarch64)** as systemd service `herz-schwarm` on port 4000 — no Nerves firmware; see `herz_schwarm_nerves/MAC_SETUP.md`.
 
 ### Specific Hardware Notes (Waveshare ESP32-S3-Matrix)
@@ -143,7 +143,7 @@ Kompilieren und Hochladen mit der Arduino CLI funktionieren unter Windows mit de
 - Der Port heißt `COMx` statt `/dev/cu.…` (`arduino-cli board list`).
 - In PowerShell mehrzeilige Befehle in eine Zeile schreiben oder mit dem Backtick statt `\` umbrechen.
 - Die TUI läuft ab v0.2.0 auch unter Windows: `python scripts\flash_gui.py` (braucht `pip install pyserial`). `scripts/batch_flash_herz_schwarm.sh` und `scripts/version.sh` sind Bash-Skripte für macOS/Linux; in Git Bash laufen sie, die Port-Erkennung des Bash-Modus kennt `COMx` aber nicht.
-- Die App (`herz_schwarm_nerves/`) braucht Elixir; ohne lokale Installation lassen sich ihre Tests nur auf dem Mac oder dem Pi ausführen.
+- Die App (`herz_schwarm_nerves/`) braucht Elixir; die Tests laufen auch unter WSL mit Ubuntu, Erlang/OTP 27 und Elixir 1.17.3. Siehe [Setup](herz_schwarm_nerves/MAC_SETUP.md).
 
 ### Prüfen vor dem Push
 
@@ -151,11 +151,21 @@ Das Projekt hat bewusst **keine CI**. Vor einem Push von Hand prüfen:
 
 | Was | Befehl |
 |-----|--------|
-| Firmware | Badge, Basisstation und Bridge mit `arduino-cli compile` bauen (Befehle oben) |
-| Flash-Tooling | `python -m pytest scripts` (43 Tests) |
+| Versionen und Funkformat | `python scripts/check_release.py` |
+| Badge | `arduino-cli compile --fqbn esp32:esp32:esp32s3 .` |
+| Basisstation | `arduino-cli compile Herz_Schwarm_BaseStation` |
+| Bridge | `arduino-cli compile herz_schwarm_nerves/firmware/esp32_bridge` |
+| Flash-Tooling | `python -m pytest scripts/flashlib/tests` (44 Tests) |
 | App | `mix test` in `herz_schwarm_nerves/` (braucht Elixir) |
 
-Funk- und LED-Verhalten bleiben ein Test am Gerät.
+Die Basisstation und die Bridge nutzen die Board-Optionen ihrer jeweiligen `sketch.yaml`. Die beiden C++-Tests laufen ohne Hardware aus dem Projektordner unter Linux, macOS oder WSL.
+
+```sh
+g++ -std=c++17 tests/tap_relay.cpp -o /tmp/herz-tap && /tmp/herz-tap
+g++ -std=c++17 tests/swarm.cpp -o /tmp/herz-swarm && /tmp/herz-swarm
+```
+
+Für den Integrationsstand 1.9.0 bestanden lokal 153 App-Tests, 44 Python-Tests und beide C++-Tests. Die App hat das USB-Image abgewiesen und das OTA-Testimage mit Beispielkonfiguration erkannt. **Dieses Testimage darf nicht auf Geräte verteilt werden.** Die ausstehenden Gerätetests stehen in der [Prüfliste](todo.md).
 
 ### Betrieb auf dem Raspberry Pi
 Die Phoenix-App läuft aktuell **ohne Nerves-Firmware** direkt auf **Raspberry Pi OS (Debian 13, aarch64)** als systemd-Dienst `herz-schwarm` auf Port **4000** — kein Nerves-Build, kein `mix release`. Zusätzlich stellt die App die Diagnose-Seite **`/diagnose`** bereit (Monitoring: Zähler, Bridge-Zustand, Log-Panel, Badge-Metriken). Setup-Details (Autostart, Log, Updates) stehen in `herz_schwarm_nerves/MAC_SETUP.md`; hier bewusst nur der Verweis, keine doppelte Anleitung.
@@ -259,7 +269,7 @@ Die TUI vergleicht Prüfsummen von Sketch, Headern, Konfiguration und Binary sow
 
 ### Funk-Update der Badges (OTA über WLAN, ab Badge 1.7.0 / Bridge 0.5.0 / App 0.3.0)
 
-Badges holen sich eine neue Firmware selbst per WLAN, ausgelöst über den Schwarm-Funk — kein USB-Kabel pro Badge. **Stand: kompiliert und in der CI geprüft, am Gerät noch nicht getestet** (siehe `todo.md`).
+Badges holen sich eine neue Firmware selbst per WLAN, ausgelöst über den Schwarm-Funk — kein USB-Kabel pro Badge. **Stand: lokal kompiliert und getestet, am Gerät noch nicht geprüft** (siehe `todo.md`).
 
 **Einmalig einrichten:**
 
@@ -271,7 +281,7 @@ Badges holen sich eine neue Firmware selbst per WLAN, ausgelöst über den Schwa
 **Update ausführen:**
 
 1. Firmware mit erhöhter Version und derselben `ota_secret.h` bauen: `arduino-cli compile --fqbn esp32:esp32:esp32s3 --build-path build_ota .` → `build_ota/Herz_Schwarm_CCC_V.ino.bin`. Diese Datei enthält WLAN-Passwort und Schlüssel im Klartext — nicht weitergeben; `build_ota/` steht in `.gitignore`.
-2. In der App die Seite **`/badge-update`** öffnen, die `.bin` ablegen. Die App liest Version (Marker `HERZFW:x.y.z;` im Binary), Größe und MD5.
+2. In der App die Seite **`/badge-update`** öffnen, die `.bin` ablegen. Die App prüft die eindeutigen Marker `HERZFW:x.y.z;` und `HERZCAP:BADGE:1:OTA:RELEASE;`, liest die Größe und berechnet die MD5-Prüfsumme.
 3. Adresse des App-Rechners im Badge-WLAN und Port (Standard 4000) prüfen, **„Update an alle Badges senden"**.
 
 **Was die Badges tun:** Jedes Badge prüft den Auslöser (Modus `13`, HMAC-SHA256 mit `OTA_KEY`), leitet ihn begrenzt weiter (3×) und aktualisiert sich nur, wenn die Zielversion **neuer** ist als die eigene. Nach einer zufälligen Wartezeit (0,5–6,5 s, damit nicht alle gleichzeitig laden) verlässt es den Schwarm-Funk, meldet sich am WLAN an, lädt `http://<Adresse>:<Port>/firmware/badge.bin`, prüft Größe und MD5 und startet neu. Anzeige: **blau blinkend** = sucht WLAN, **blau füllend** = lädt, **grün** = fertig, **rot** = fehlgeschlagen. Auch nach einem Fehler startet das Badge neu und läuft mit der alten Firmware weiter; denselben Auslöser versucht es nicht noch einmal, erst einen neuen.

@@ -1,6 +1,6 @@
 # Nerves-Controller: Entwicklung auf macOS und Betrieb auf dem Raspberry Pi
 
-Stand: App 0.3.0, Bridge 0.5.0.
+Integrationsstand 1.9.0 mit App 0.4.0 und Bridge 0.6.0. Siehe [Release-Matrix](../release.json).
 
 Der Nerves-Controller ist als Nerves-Firmware-Image für **Raspberry Pi 4** angelegt. Dieselbe Code-Basis läuft aber als **normale Elixir/Phoenix-App** — auf dem Mac zum Entwickeln und Testen der Web-UI, auf dem Pi im Betrieb (systemd-Dienst, ohne Nerves-Build, ohne SD-Karten-Image).
 
@@ -311,12 +311,12 @@ ioreg -p IOUSB -l | grep -i "usb serial\|usb-serial"
 
 ## Ack/Retry-Mechanismus der Nerves-Bridge (ab Bridge-FW v0.1.2, implizites Ack ab v0.1.3)
 
-Nur der Nerves-Pfad (Modus 3: Matrix + Basisstation + Nerves) hat zuverlässige Zustellung. Modus 2 (Basisstation allein) bleibt bewusst fire-and-forget — dort existiert kein Ack.
+Nur die Bridge wertet Funkbestätigungen aus und wiederholt bei Bedarf den ausstehenden Befehl. Das Dashboard zeigt den zuletzt erfolgreich an die Bridge geschriebenen Effekt an. Bei Schreibfehlern bleibt die letzte Anzeige erhalten und eine Warnung erscheint. Eine erfolgreiche Übertragung über USB garantiert keine Zustellung an alle Badges. Modus 2 (Basisstation allein) bleibt bewusst fire-and-forget — dort existiert kein Ack.
 
 **Ablauf:**
 1. Bridge broadcastet ein `SyncPacket` (wie bisher).
-2. **Implizites Ack (ab v0.1.3):** Badges broadcasten laufend ihr `SyncPacket` (20 Hz) und übernehmen dabei die `virusID` des gerade laufenden Effekts. Empfängt die Bridge ein SyncPacket mit der `virusID` des ausstehenden Effekts, gilt das als Ack. Jedes empfangene SyncPacket markiert die Station außerdem als aktiv. Funktioniert mit jeder Badge-Firmware, kein Extra-Paket nötig.
-3. **Explizites Ack (weiterhin unterstützt):** Eine Station kann alternativ ein `AckPacket` (magic_id + virusID, 8 Byte) per ESP-NOW-Unicast an die Absender-MAC senden.
+2. **Implizite Bestätigung ab Bridge 0.6.0.** Modus und Kennung müssen übereinstimmen. Für einen Wellenstopp mit Ziel-ID 0 genügt ein Stopp-Paket im Modus 10. Eine laufende Welle, normale Sync-Pakete und Tap-Meldungen bestätigen keinen Stopp.
+3. **Explizites Ack (weiterhin unterstützt):** Eine Station kann alternativ ein `AckPacket` (magic_id + virusID, 8 Byte) per ESP-NOW-Unicast an die Absender-MAC senden. Da dieses Paket keinen Modus enthält, gilt es ab Bridge 0.6.0 nicht als Bestätigung für einen Wellenstopp.
 4. Haben nicht alle zuletzt aktiven (< 5s) Stationen innerhalb von 150ms bestätigt, broadcastet die Bridge das gleiche Paket erneut — max. 2 Retries (3 Sends insgesamt).
 5. Stationen ohne Lebenszeichen seit 5s gelten als offline und blockieren keine Retries mehr; ihr Slot wird für neue Stationen wiederverwendet.
 
@@ -408,7 +408,7 @@ noch nicht — im Gegensatz zur OTA der Basisstation, die HTTP Basic Auth nutzt.
 ## Badge-Update per Funk (`/badge-update`, ab App 0.3.0 / Bridge 0.5.0 / Badge 1.7.0)
 
 Die Badges laden ihre Firmware selbst per WLAN von der App; die App löst das über die Bridge per Schwarm-Funk
-aus. **Stand: in der CI getestet, am Gerät noch nicht.** Ablauf aus Sicht der Badges, Einrichtung von
+aus. **Stand: lokal mit Testdateien geprüft, Gerätetest offen.** Ablauf aus Sicht der Badges, Einrichtung von
 `ota_secret.h` und Grenzen: `../README.md` → *Funk-Update der Badges*.
 
 **Voraussetzungen auf der App-Seite:**
@@ -420,8 +420,11 @@ aus. **Stand: in der CI getestet, am Gerät noch nicht.** Ablauf aus Sicht der B
 **Datei:** die Badge-`.bin` aus einem Build **mit** `ota_secret.h`
 (`arduino-cli compile --fqbn esp32:esp32:esp32s3 --build-path build_ota .` →
 `build_ota/Herz_Schwarm_CCC_V.ino.bin`). Geprüft werden Endung `.bin`, ESP-Magic-Byte `0xE9`, höchstens
-1 310 720 Byte (App-Slot der Badges) und der Versions-Marker `HERZFW:x.y.z;` im Binary — fehlt er, lehnt die App
-die Datei ab. Die Datei liegt danach als `badge.bin` im Verzeichnis `:badge_ota_dir`
+1 310 720 Byte (App-Slot der Badges) und ab App 0.4.0 genau je ein Marker `HERZFW:x.y.z;` und
+`HERZCAP:BADGE:1:OTA:RELEASE;`. Die Zieldatei muss ein OTA-Release ab Badge 1.9.0 sein.
+Die ältere, bereits installierte Firmware kann das Update ab 1.7.0 empfangen, sofern sie mit passender
+OTA-Konfiguration gebaut wurde. Bei gleicher Versionsnummer ist auch der Wechsel von Debug zu Release
+nur per USB möglich. Die Kennung prüft weder WLAN noch Schlüssel. Die Datei liegt danach als `badge.bin` im Verzeichnis `:badge_ota_dir`
 (Standard `~/.local/share/herz-schwarm`) und bleibt über einen Neustart der App erhalten.
 
 **Ablauf:** Datei ablegen → die Seite zeigt Version, Größe und MD5 → Adresse (Vorschlag: die eigenen
@@ -621,7 +624,7 @@ Automatische Tests: `mix test` (läuft ohne Bridge und ohne Hardware; von Hand v
 - **Port verschwindet zwischen Runs**: Mac-USB-Energie-Management, USB-Hub mit eigener Stromversorgung verwenden
 - **C6 antwortet nicht auf JSON**: Baud-Rate prüfen (115200), Boot-Message "bridge ready" sollte kommen
 
-## Bekannte Bugs (Stand App 0.3.0 / Bridge 0.5.0)
+## Bekannte Bugs aus App 0.3.0 / Bridge 0.5.0 (erneut prüfen)
 
 Offen: **Bandit 1.12.5** — HTTP/2-Advisory EEF-CVE-2026-105659 ist ungefixt, deshalb ist HTTP/2 in
 `config/config.exs` abgeschaltet (`http_2_options: [enabled: false]`). Bei einem Fix Bandit aktualisieren und

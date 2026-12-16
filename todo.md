@@ -3,8 +3,7 @@
 Stand: 2026-12-16 — Integration 1.9.0. Modulversionen siehe release.json. Gerätetests und Freigabe stehen aus.
 
 Geflasht und am Gerät geprüft ist bisher nur der Stand bis Badge 1.5.0 (2 von 12 Badges), Basisstation 0.4.0
-und Bridge 0.4.0. Alles danach (Badge 1.5.1–1.8.0, Basisstation/Bridge 0.4.1–0.5.0) ist kompiliert, die
-App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI ist seitdem entfernt).
+und Bridge 0.4.0. Der Integrationsstand wurde lokal kompiliert und getestet. Die Ergebnisse und Befehle stehen in der [README](README.md). Seit November 2026 gibt es keine CI mehr.
 
 ## Offen
 
@@ -25,8 +24,7 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   `IMU_SHAKE_G` nachstellen, falls es beim Gehen/Tanzen dauernd oder nie auslöst) und „Herz immer aufrecht"
   einmessen (README → *Bewegungssensor*), dann `IMU_AUTO_ROTATE` einschalten.
 
-- **Funk-Update der Badges am Gerät testen** (Badge 1.7.0 / Bridge 0.5.0 / App 0.3.0; bisher nur kompiliert
-  und in der CI geprüft). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.9.0 flashen,
+- **Funk-Update der Badges am Gerät testen** (Badge 1.9.0 / Bridge 0.6.0 / App 0.4.0). Reihenfolge: `ota_secret.h` anlegen, **zwei** Badges per USB mit 1.9.0 flashen,
   eine separate Testversion mit höherer Versionsnummer bauen, unter `/badge-update` ablegen und auslösen. Prüfen:
   - beide Badges zeigen blau blinkend → blau füllend → grün und melden sich mit der Testversion zurück;
   - Badge außerhalb der Bridge-Reichweite bekommt den Auslöser über ein anderes Badge;
@@ -35,8 +33,7 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   - Auslöser mit gleicher Version → kein Badge reagiert;
   - mit allen Badges: verkraftet das WLAN 20+ gleichzeitige Downloads (sonst `OTA_JITTER_MS` erhöhen).
 
-- **1.6.0 / 0.4.2 / App 0.2.2 am Gerät prüfen** (bisher nur kompiliert, nichts geflasht; `mix test` läuft
-  in der CI grün):
+- **Ältere Funktionen mit dem aktuellen Stand am Gerät nachprüfen**
   - Badge 1.5.1-Anteil: Frame-Raster wirklich 50 Hz und Sync 20 Hz, Stationen zählen nicht mehr als Peer
     (Primzahl/Singularität bei laufendem Beat prüfen), Regenbogen-Farbton zwischen Badges synchron.
   - Badge 1.6.0: Helligkeit folgt dem **nächsten** Badge (Glättung `NEAR_SMOOTH`/`PEER_RSSI_SMOOTH` nach
@@ -75,9 +72,9 @@ App 0.2.1–0.3.0 durch `mix test` geprüft (bis 2026-11-12 in der CI; die CI is
   (Update-Seite zeigt Fehler/ungeklärten Zustand) und „Verbindungsabbruch“ (30-s-Idle-Timeout in der Bridge,
   danach sind Effekte wieder möglich).
 - **Morse-Easter-Eggs:** bisher nur `-.-.` (Virus). Ideen: `...` → Regenbogen, `.-..` → Welle.
-- **Git-Tag setzen:** letzter Tag ist `v1.4.0.0`; 1.4.1 bis 1.8.1 sind ungetaggt (`scripts/version.sh tag`,
+- **Git-Tag setzen:** letzter Tag ist `v1.4.0.0`; 1.4.1 bis 1.9.0 sind ungetaggt (`scripts/version.sh tag`,
   sinnvoll nach dem Test am Gerät).
-- **Flash-TUI 0.2.1 mit Badges testen:** unter Windows (`COMx`) und macOS je einmal flashen; dabei „gleichzeitig
+- **Flash-TUI 0.3.0 mit Badges testen:** unter Windows (`COMx`) und macOS je einmal flashen; dabei „gleichzeitig
   flashen“ (Taste `6`) mit 3–4 Boards an einem Hub prüfen. Bisher nur Tests, Menü und Kompilieren geprüft.
 - **Alte Branches aufräumen:** `Debug`, `copilot/*`, `feat/pi-flash-station` (prüfen, ob noch gebraucht).
 - **Ideen (nicht begonnen):** Schwarm-Simulator für Tests ohne Hardware; gemeinsame Header-Datei für das
