@@ -52,8 +52,7 @@
 // --- Schwarm (muss zum Badge-Sketch passen) ---
 #define CCC_CHANNEL          13
 #include "SwarmProtocol.h"
-#define PEER_TIMEOUT_MS      4000
-#define MAX_PEERS            32
+#include "StationPeers.h"
 #define SYNC_MODE_MAX        8   // Badge-FW kennt Modi 1..8
 #define TAP_PUBLISH_RETRY_MS 500 // Pause nach fehlgeschlagenem MQTT-Publish eines Tap-Events
 #define IDENTIFY_REPEATS     3   // Funk ist verlustbehaftet; Badge dedupliziert per virusID
@@ -62,8 +61,8 @@
 #define HOSTNAME             "herz-base"
 
 #define BASESTATION_FW_MAJOR 0
-#define BASESTATION_FW_MINOR     5
-#define BASESTATION_FW_PATCH     0  // 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: andere Stationen (Bridge) nicht mehr in der Peer-Liste; 0.4.0: Tap-Counter (Modus 11): /api/peers "taps" + MQTT-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, Effekte laufen endlos)
+#define BASESTATION_FW_MINOR     6
+#define BASESTATION_FW_PATCH     0  // 0.6.0: 512 Peers, Seitenansicht und Streaming; 0.4.2: „Alle stoppen“ mit Kennung (virusID != 0), Effekt-IDs außerhalb des Morse-Bereichs; 0.4.1: andere Stationen (Bridge) nicht mehr in der Peer-Liste; 0.4.0: Tap-Counter (Modus 11): /api/peers "taps" + MQTT-Event {"evt":"tap",…}; „Alle stoppen“ (Modus 12, Effekte laufen endlos)
 
 #define MQTT_NS "hs_mqtt"
 #define MQTT_HOST_DEF    "192.168.1.10"
@@ -74,21 +73,9 @@
 #define MQTT_BUFFER_LEN       (MQTT_STATUS_JSON_LEN + sizeof(((MqttCfg *)0)->topicStatus) + 8)
 
 
-struct PeerEntry {
-    uint8_t mac[6];
-    uint32_t lastSeen;
-    int8_t   rssi;
-    uint8_t  ver_major;
-    uint8_t  ver_minor;
-    uint8_t  ver_rel;
-    uint8_t  ver_dbg;
-    uint8_t  ver_known;
-    uint8_t  in_use;
-    uint32_t taps;      // höchster gesehener Tap-Zählerstand (0 = keiner); bleibt über das Peer-Timeout erhalten
-    uint32_t tapsSent;  // davon bereits per MQTT gemeldet
-};
-
-static PeerEntry peers[MAX_PEERS];
+static StationPeers registry;
+static PeerEntry *const peers = registry.entries;
+static StationReport report;  // HTTP und MQTT laufen nacheinander in loop()
 static portMUX_TYPE peerMux = portMUX_INITIALIZER_UNLOCKED;
 
 static uint8_t broadcastMac[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -179,52 +166,23 @@ static void onNetworkEvent(arduino_event_id_t event, arduino_event_info_t info) 
     }
 }
 
-// Kopiert die aktiven Peers unter peerMux nach out[] und liefert ihre Anzahl.
-// Formatiert wird danach ohne Sperre (snprintf mit gesperrten Interrupts vermeiden).
-// *nowOut wird unter der Sperre gelesen, damit kein lastSeen "in der Zukunft" liegt.
-static int snapshotActivePeers(PeerEntry *out, uint32_t *nowOut) {
-    int n = 0;
+static bool takeSnapshot() {
     portENTER_CRITICAL(&peerMux);
-    uint32_t now = millis();
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (peers[i].in_use && (now - peers[i].lastSeen) <= PEER_TIMEOUT_MS) out[n++] = peers[i];
-    }
+    report.now = millis();
+    report.n = registry.snapshot(report.rows, report.now);
+    report.rejected = registry.rejected;
+    const bool running = wave.running;
     portEXIT_CRITICAL(&peerMux);
-    *nowOut = now;
-    return n;
-}
-
-// Findet den Slot zur MAC oder legt ihn an (freier Slot, sonst ein abgelaufener Slot, der nur
-// noch wegen taps > 0 gehalten wird). -1 = Tabelle voll. Aufruf unter peerMux.
-static int peerSlotLocked(const uint8_t *mac, uint32_t now, bool *isNew) {
-    int freeSlot = -1, staleSlot = -1;
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (!peers[i].in_use) {
-            if (freeSlot < 0) freeSlot = i;
-        } else if (memcmp(peers[i].mac, mac, 6) == 0) {
-            *isNew = false;
-            return i;
-        } else if (staleSlot < 0 && (now - peers[i].lastSeen) > PEER_TIMEOUT_MS) {
-            staleSlot = i;
-        }
-    }
-    int slot = (freeSlot >= 0) ? freeSlot : staleSlot;
-    if (slot < 0) return -1;
-    memset(&peers[slot], 0, sizeof(peers[slot]));
-    memcpy(peers[slot].mac, mac, 6);
-    peers[slot].lastSeen = now;
-    peers[slot].in_use = 1;
-    *isNew = true;
-    return slot;
+    return running;
 }
 
 static void updatePeer(const uint8_t *mac, int8_t rssi, bool hasVer,
                        uint8_t vmaj, uint8_t vmin, uint8_t vrel, uint8_t vdbg) {
-    uint32_t now = millis();
-    bool isNew = false;
     portENTER_CRITICAL(&peerMux);
-    int i = peerSlotLocked(mac, now, &isNew);
+    const uint32_t now = millis();
+    int i = registry.acquire(mac, now);
     if (i >= 0) {
+        peers[i].direct = true;
         peers[i].lastSeen = now;
         peers[i].rssi = rssi;
         if (hasVer) {
@@ -241,25 +199,21 @@ static void updatePeer(const uint8_t *mac, int8_t rssi, bool hasVer,
 // Tap-Stand einer MAC aufnehmen (nur Höchststand, Wiederholungen/Weiterleitungen zählen nicht
 // doppelt). Eine nur über Dritte gehörte MAC wird nicht als aktiver Peer gezeigt (kein RSSI).
 static void recordTap(const uint8_t *mac, uint32_t count) {
-    uint32_t now = millis();
-    bool isNew = false;
     portENTER_CRITICAL(&peerMux);
-    int i = peerSlotLocked(mac, now, &isNew);
+    const uint32_t now = millis();
+    int i = registry.acquire(mac, now);
     if (i >= 0) {
-        if (isNew) peers[i].lastSeen = now - PEER_TIMEOUT_MS - 1;
         if (count > peers[i].taps) peers[i].taps = count;
     }
     portEXIT_CRITICAL(&peerMux);
 }
 
 static void purgeStalePeers() {
+    static uint32_t last = 0;
+    if (millis() - last < 1000) return;
     portENTER_CRITICAL(&peerMux);
-    uint32_t now = millis();  // unter der Sperre: OnDataRecv kann lastSeen sonst "nach" now setzen
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (peers[i].in_use && (now - peers[i].lastSeen) > PEER_TIMEOUT_MS && peers[i].taps == 0) {
-            peers[i].in_use = 0;  // Slots mit Tap-Stand bleiben (nur unsichtbar) → Dedup überlebt das Timeout
-        }
-    }
+    last = millis();
+    registry.expire(last);
     portEXIT_CRITICAL(&peerMux);
 }
 
@@ -427,22 +381,16 @@ static void mqttTryConnect() {
 
 static void mqttPublishStatus() {
     if (!mqtt.connected()) return;
-    static PeerEntry snap[MAX_PEERS];
-    uint32_t now;
-    int n = snapshotActivePeers(snap, &now);
-    char json[MQTT_STATUS_JSON_LEN];
-    size_t o = 0;
-    o += snprintf(json + o, sizeof(json) - o, "{\"n\":%d,\"peers\":[", n);
-    for (int i = 0; i < n; i++) {
-        if (i) o += snprintf(json + o, sizeof(json) - o, ",");
-        o += snprintf(json + o, sizeof(json) - o, "{\"mac\":\"");
-        appendMac(json, sizeof(json), &o, snap[i].mac);
-        o += snprintf(json + o, sizeof(json) - o, "\",\"rssi\":%d}", snap[i].rssi);
-        if (o >= sizeof(json) - 32) break;
-    }
-    o += snprintf(json + o, sizeof(json) - o, "]}");
-    if (!mqtt.publish(mqttCfg.topicStatus, json)) {
-        Serial.printf("MQTT publish fehlgeschlagen (%u Byte)\n", (unsigned)o);
+    takeSnapshot();
+    const StationPage page = StationPage::select(report.n, 0);
+    const size_t bytes = report.length(page, true);
+    if (!bytes || !mqtt.beginPublish(mqttCfg.topicStatus, bytes, false) ||
+        !report.write(page, true, [](const char *buf, size_t len) {
+            return mqtt.write(reinterpret_cast<const uint8_t *>(buf), len) == len;
+        }) || !mqtt.endPublish()) {
+        // Ein abgebrochener Publish darf keine nachfolgenden Pakete verschlucken.
+        mqttNet.stop();
+        Serial.println("MQTT-Status unvollständig, Verbindung geschlossen");
     }
 }
 
@@ -607,6 +555,12 @@ footer code{background:#12121a;padding:.12rem .35rem;border-radius:6px;border:1p
 </div>
 <div class="card">
 <h2>&#x1F4BB; Badges in der N&auml;he</h2>
+<div id="pager" hidden>
+ <button type="button" class="btn btn-sec" id="prevPage">Zur&uuml;ck</button>
+ <span id="pageLabel" aria-live="polite"></span>
+ <button type="button" class="btn btn-sec" id="nextPage">Weiter</button>
+</div>
+<p id="peerLimit" style="color:var(--warn)" hidden></p>
 <div id="empty" class="empty" style="display:none"><span class="ico">&#x1F440;</span>Keine Badges in ESP-NOW-Reichweite (Kanal 13)<br><small>Abstand &amp; Antenne pr&uuml;fen &#x1F50D;</small></div>
 <table id="tbl"><thead><tr><th>&#x1F4CD; MAC</th><th>&#x1F4F6; RSSI</th><th>&#x1F4E6; Firmware</th><th>&#x23F1;&#xFE0F; &Delta; ms</th><th></th></tr></thead><tbody id="tb"></tbody></table>
 <p style="margin:.6rem 0 0;color:var(--muted);font-size:.8rem">&#x1F50E; <b>Finden</b>: das Badge blinkt 10&nbsp;s gr&uuml;n mit voller Helligkeit (Badge-FW &ge; 1.3). Mit dem RSSI-Wert hei&szlig;/kalt suchen.</p>
@@ -660,16 +614,31 @@ async function loadMqtt(showMsg){
   document.getElementById('mqstat').textContent='MQTT API Fehler';
  }
 }
+var peerPage=1,loadingPeers=false;
+var prevPage=document.getElementById('prevPage'),nextPage=document.getElementById('nextPage');
+prevPage.onclick=function(){if(!loadingPeers&&peerPage>1){peerPage--;load();}};
+nextPage.onclick=function(){if(!loadingPeers){peerPage++;load();}};
 async function load(){
+ if(loadingPeers)return;
+ loadingPeers=true;
+ var controller=new AbortController(),timer=setTimeout(function(){controller.abort();},5000);
  var pulse=document.getElementById('pulse');
  pulse.textContent='\uD83D\uDD04 Aktualisiere\u2026';
  try{
-  var r=await fetch('/api/peers');var j=await r.json();
+  var r=await fetch('/api/peers?page='+peerPage,{signal:controller.signal});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  var j=await r.json();
+  peerPage=j.page;
+  document.getElementById('pager').hidden=j.pages<=1;
+  document.getElementById('pageLabel').textContent=' Seite '+peerPage+' von '+j.pages+' ';
+  prevPage.disabled=peerPage<=1;nextPage.disabled=peerPage>=j.pages;
+  var limit=document.getElementById('peerLimit');
+  limit.hidden=j.n<j.capacity;
+  limit.textContent='Tabelle voll: '+j.capacity+' Badges. Abgewiesene Aufnahmen seit Start: '+j.rejected;
   document.getElementById('sfw').textContent=j.station||'?';
   if(j.wave!==wave)setWave(!!j.wave);
   document.getElementById('cnt').textContent=j.n;
-  var best=null;
-  if(j.peers&&j.peers.length){j.peers.forEach(function(p){if(best===null||p.rssi>best)best=p.rssi;});}
+  var best=j.n?j.best_rssi:null;
   document.getElementById('sig').textContent=(best!==null)?(best+' dBm'):'\u2014';
   var tb=document.getElementById('tb'),empty=document.getElementById('empty'),tbl=document.getElementById('tbl');
   tb.innerHTML='';
@@ -685,6 +654,7 @@ async function load(){
   setMqttBadge(j.mqtt);
   document.getElementById('otadef').style.display=j.ota_default?'block':'none';
  }catch(e){pulse.textContent='\u26A0\uFE0F Netz/API';}
+ finally{clearTimeout(timer);loadingPeers=false;}
 }
 async function findBadge(mac){
  var m=document.getElementById('findmsg');
@@ -752,49 +722,35 @@ setInterval(load,1500);load();loadMqtt(false);
 }
 
 static void handleApiPeersTable() {
-    static PeerEntry snap[MAX_PEERS];
-    uint32_t now;
-    int n = snapshotActivePeers(snap, &now);
-    static char json[4096];  // static: Handler läuft nur im loop-Task; spart Stack (inkl. "taps" je Peer)
-    portENTER_CRITICAL(&peerMux);
-    const bool running = wave.running;
-    portEXIT_CRITICAL(&peerMux);
-    size_t o = 0;
-    o += snprintf(json + o, sizeof(json) - o,
-                  "{\"station\":\"%u.%u.%u\",\"wave\":%s,\"ota_default\":%s,\"mqtt\":{\"enabled\":%s,\"connected\":%s},\"n\":%d,\"peers\":[",
-                  BASESTATION_FW_MAJOR, BASESTATION_FW_MINOR, BASESTATION_FW_PATCH,
-                  running ? "true" : "false",
-                  OTA_PASSWORD_IS_DEFAULT ? "true" : "false",
-                  mqttCfg.enabled ? "true" : "false",
-                  (mqttCfg.enabled && mqtt.connected()) ? "true" : "false",
-                  n);
-
-    for (int i = 0; i < n; i++) {
-        const PeerEntry &p = snap[i];
-        if (i) o += snprintf(json + o, sizeof(json) - o, ",");
-        uint32_t age = now - p.lastSeen;
-        o += snprintf(json + o, sizeof(json) - o, "{\"mac\":\"");
-        appendMac(json, sizeof(json), &o, p.mac);
-        if (p.ver_known) {
-            if (p.ver_dbg) {
-                o += snprintf(json + o, sizeof(json) - o,
-                              "\",\"rssi\":%d,\"fw\":\"%u.%u.%u+debug.%02u\",\"age_ms\":%lu,\"taps\":%lu}",
-                              p.rssi, p.ver_major, p.ver_minor, p.ver_rel, p.ver_dbg,
-                              (unsigned long)age, (unsigned long)p.taps);
-            } else {
-                o += snprintf(json + o, sizeof(json) - o,
-                              "\",\"rssi\":%d,\"fw\":\"%u.%u.%u\",\"age_ms\":%lu,\"taps\":%lu}",
-                              p.rssi, p.ver_major, p.ver_minor, p.ver_rel,
-                              (unsigned long)age, (unsigned long)p.taps);
-            }
-        } else {
-            o += snprintf(json + o, sizeof(json) - o, "\",\"rssi\":%d,\"fw\":null,\"age_ms\":%lu,\"taps\":%lu}",
-                          p.rssi, (unsigned long)age, (unsigned long)p.taps);
+    unsigned requested = 0;
+    if (server.hasArg("page")) {
+        const String arg = server.arg("page");
+        const long value = arg.toInt();
+        if (value < 1 || value > 65535 || String(value) != arg) {
+            server.send(400, "application/json", "{\"error\":\"invalid page\"}");
+            return;
         }
-        if (o >= sizeof(json) - 64) break;
+        requested = unsigned(value);
     }
-    o += snprintf(json + o, sizeof(json) - o, "]}");
-    server.send(200, "application/json", json);
+    const bool running = takeSnapshot();
+    const StationPage page = StationPage::select(report.n, requested);
+    char version[16];
+    snprintf(version, sizeof(version), "%u.%u.%u", BASESTATION_FW_MAJOR,
+             BASESTATION_FW_MINOR, BASESTATION_FW_PATCH);
+    const bool ready = report.prepare(page, version, running, OTA_PASSWORD_IS_DEFAULT,
+                                      mqttCfg.enabled, mqttCfg.enabled && mqtt.connected());
+    const size_t bytes = ready ? report.length(page, false) : 0;
+    if (!bytes) {
+        server.send(500, "application/json", "{\"error\":\"report unavailable\"}");
+        return;
+    }
+    server.sendHeader("Cache-Control", "no-store");
+    server.setContentLength(bytes);
+    server.send(200, "application/json", "");
+    report.write(page, false, [](const char *buf, size_t len) {
+        server.sendContent(buf, len);
+        return server.client().connected();
+    });
 }
 
 static SyncPacket makeSyncPacket(uint8_t mode, uint32_t beatCounter) {
@@ -970,17 +926,20 @@ void setup() {
 
 // Neue Tap-Höchststände auf dem Status-Topic melden (loop-Task, nie im ESP-NOW-Callback).
 // Pro Aufruf höchstens ein Event; tapsSent erst nach erfolgreichem Publish → bei MQTT-Ausfall
-// geht nichts verloren (mehrere Stände einer MAC verschmelzen zum letzten).
+// bleibt der neueste Stand bis zur Wiederverwendung des Slots erhalten.
 static void publishTapEvents(uint32_t now) {
     static uint32_t retryAt = 0;
     if (!mqttCfg.enabled || !mqtt.connected() || (int32_t)(now - retryAt) < 0) return;
     uint8_t mac[6];
     uint32_t count = 0;
+    static unsigned cursor = 0;
     portENTER_CRITICAL(&peerMux);
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (peers[i].in_use && peers[i].taps > peers[i].tapsSent) {
+    for (unsigned k = 0; k < registry.used; ++k) {
+        const unsigned i = (cursor + k) % registry.used;
+        if (peers[i].taps > peers[i].tapsSent) {
             memcpy(mac, peers[i].mac, 6);
             count = peers[i].taps;
+            cursor = i + 1;
             break;
         }
     }
@@ -996,12 +955,8 @@ static void publishTapEvents(uint32_t now) {
         return;
     }
     portENTER_CRITICAL(&peerMux);
-    for (int i = 0; i < MAX_PEERS; i++) {
-        if (peers[i].in_use && memcmp(peers[i].mac, mac, 6) == 0) {
-            if (count > peers[i].tapsSent) peers[i].tapsSent = count;
-            break;
-        }
-    }
+    const int i = registry.find(mac);
+    if (i >= 0 && count <= peers[i].taps && count > peers[i].tapsSent) peers[i].tapsSent = count;
     portEXIT_CRITICAL(&peerMux);
 }
 

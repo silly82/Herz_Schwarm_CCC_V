@@ -28,14 +28,39 @@ neues Signal den schwächsten Eintrag. Die Helligkeit folgt dem stärksten erfas
 
 Ein Wechsel von Modus oder Effekt-ID löst weiterhin sofort im aktuellen Frame eine Sendung aus.
 Beat, Tap, Stopp und OTA können daher die Funklast über die Tabellenwerte erhöhen.
-Ältere Badges behalten ihre bisherigen Senderaten. Basisstation und Bridge verwalten weiterhin
-je 32 Stationen, die App 64 aktive Einträge. Eine grössere lokale Tabelle erweitert diese Grenzen nicht.
+Ältere Badges behalten ihre bisherigen Senderaten. Die Ethernet-Basisstation ab 0.6.0 hat 512 Plätze.
+Die separate USB-Bridge hat weiterhin 32 Plätze und die App 64 aktive Einträge.
 
 **Testumfang:** [radio_scale.cpp](tests/radio_scale.cpp) prüft die echte Zeitplanung und
 Nachbartabelle auf dem Rechner. Die Ratenmessung nimmt eine bekannte, konstante Gruppengrösse an.
 Der zweite Test startet mit leeren Tabellen, verwirft pro Empfänger simuliert 0 oder 30 % der
 Pakete und reduziert den Schwarm nach elf Sekunden auf zwei Teilnehmer. Funkkollisionen,
 Reichweite und sichtbarer Phasenversatz sind damit nicht gemessen.
+
+### Ethernet-Basisstation 0.6.0 · bis zu 512 Einträge
+
+Die Station zählt direkt empfangene Badges, die sich in den letzten vier Sekunden gemeldet haben.
+Ein weitergeleiteter Tap ohne direkten Empfang erscheint nicht als aktives Badge. Ist die Tabelle
+voll, darf ein neuer Eintrag nur einen inaktiven Platz übernehmen. Dabei kann ein noch nicht
+per MQTT gemeldeter Tap-Stand des verdrängten Badges verloren gehen.
+
+| Abruf | Ergebnis |
+|---|---|
+| `GET /api/peers` | Alle aktiven Badges aus einem gemeinsamen Schnappschuss |
+| `GET /api/peers?page=1` | Erste Seite mit maximal 32 Badges. Seitennummern beginnen bei 1. |
+| MQTT-Status | Eine Nachricht mit Gesamtzahl, MAC und RSSI aller aktiven Badges, alle fünf Sekunden bei aktiver Verbindung |
+
+`n` und `best_rssi` beziehen sich immer auf alle aktiven Badges. Bei `n=0` ist der RSSI-Wert ohne Bedeutung.
+`page` ist beim vollständigen Abruf 0. `pages` nennt bei seitenweisem Abruf die Seitenzahl (mindestens 1).
+Eine zu hohe gültige Seitenzahl springt zur letzten Seite. Jede Anfrage ist eine neue Momentaufnahme.
+Für eine konsistente Auswertung die vollständige Liste abrufen. `capacity` ist das Tabellenlimit.
+`rejected` zählt abgewiesene Aufnahmeversuche seit dem Start, auch wiederholte Versuche derselben MAC.
+
+Die Weboberfläche zeigt die Auslastungswarnung bei voller Tabelle. Der HTTP- und der MQTT-Versand
+nutzen denselben 1.200-Byte-Arbeitspuffer. Der MQTT-Broker muss dennoch eine komplette Statusnachricht
+annehmen können. Im lokalen Test mit 512 Einträgen betrug die MQTT-Nutzlast 20.498 Byte, die vollständige
+HTTP-Antwort ohne Header 51.345 Byte und die grösste JSON-Seite 3.375 Byte.
+Die Tests prüfen Datenstruktur und Ausgabe. Belastbarkeit von Funk, Ethernet und MQTT-Broker am Gerät ist offen.
 
 ### Kompatibilität und Build
 
@@ -191,6 +216,8 @@ Das Projekt hat bewusst **keine CI**. Vor einem Push von Hand prüfen:
 Die Basisstation und die Bridge nutzen die Board-Optionen ihrer jeweiligen `sketch.yaml`. Die C++-Tests laufen ohne Hardware aus dem Projektordner unter Linux, macOS oder WSL.
 
 ```sh
+python3 tests/station_json.py
+node tests/station_ui.js  # Node.js 18+
 g++ -std=c++17 -O2 tests/radio_scale.cpp -o /tmp/herz-radio && /tmp/herz-radio
 g++ -std=c++17 tests/tap_relay.cpp -o /tmp/herz-tap && /tmp/herz-tap
 g++ -std=c++17 tests/swarm.cpp -o /tmp/herz-swarm && /tmp/herz-swarm
@@ -414,7 +441,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
 | Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.10.0 |
-| Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.5.0 |
+| Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.6.0 |
 | Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.4.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
