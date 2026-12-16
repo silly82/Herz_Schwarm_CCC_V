@@ -35,7 +35,9 @@ Alternativ das Image über SSH in diesem Verzeichnis mit Modus 600 ablegen und d
 
 1. Privates Release mit CLI und ota_secret.h bauen. Erst zwei Badges per USB testen.
 2. Eine höhere Version mit derselben Konfiguration bauen. Nur die .ino.bin benutzen.
-3. Im Dashboard Badge-Update öffnen, Datei ablegen und den Start bestätigen.
+3. Im Dashboard Badge-Update öffnen und die Datei ablegen. Ab Pi-App 0.8.2 wählt
+   „Testlauf“ höchstens zwei geeignete MACs mit dem stärksten Signal aus. Danach stoppt
+   der Lauf. Der zweite Knopf startet die Aktualisierung aller übrigen geeigneten Geräte.
 4. Die App berücksichtigt frisch gemeldete Geräte ab 1.12.0 mit älterer Version.
    Der Versionsbericht unterscheidet USB-only nicht von OTA. Diese Geräte zuerst
    per USB vorbereiten. Es werden maximal zehn direkt erreichbare Badges zugleich adressiert.

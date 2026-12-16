@@ -9,10 +9,25 @@ defmodule HerzSchwarm.OtaBatch do
   def managed?, do: System.get_env("HERZ_OTA_AP") == "1"
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
   def status, do: GenServer.call(__MODULE__, :status)
-  def start(info), do: GenServer.call(__MODULE__, {:start, info}, 15_000)
+
+  def start(info, scope) when scope in [:pilot, :all],
+    do: GenServer.call(__MODULE__, {:start, info, scope}, 15_000)
+
   def cancel, do: GenServer.call(__MODULE__, :cancel)
   def authorized?(token), do: GenServer.call(__MODULE__, {:auth, token})
   defp now, do: System.monotonic_time(:second)
+
+  def plan(peers, target, :all), do: groups(peers, target)
+
+  def plan(peers, target, :pilot) do
+    peers
+    |> Enum.filter(&is_integer(&1.rssi))
+    |> Enum.sort_by(&{-&1.rssi, &1.mac})
+    |> groups(target)
+    |> List.flatten()
+    |> Enum.take(2)
+    |> Enum.chunk_every(2)
+  end
 
   def groups(peers, target) do
     peers
@@ -64,9 +79,9 @@ defmodule HerzSchwarm.OtaBatch do
     {:reply, :ok, if(s.active, do: finish(s, "Abgebrochen"), else: s)}
   end
 
-  def handle_call({:start, _}, _, %{active: true} = s), do: {:reply, "Update läuft bereits", s}
+  def handle_call({:start, _, _}, _, %{active: true} = s), do: {:reply, "Update läuft bereits", s}
 
-  def handle_call({:start, info}, _, s) do
+  def handle_call({:start, info, scope}, _, s) do
     with true <- managed?() && Bridge.connected?() && BridgeUpdater.state().state != :running,
          %{version: version, path: path} <- info,
          ^info <- BadgeOta.info(),
@@ -75,7 +90,7 @@ defmodule HerzSchwarm.OtaBatch do
          true <-
            compatible?(image, key) ||
              "Privates OTA-Image ab 1.12.0 mit passender Konfiguration nötig.",
-         [_ | _] = groups <- groups(PeerTracker.get_status().peers, version),
+         [_ | _] = groups <- plan(PeerTracker.get_status().peers, version, scope),
          true <- control("start") || "Hotspot konnte nicht gestartet werden." do
       next =
         Map.merge(@idle, %{

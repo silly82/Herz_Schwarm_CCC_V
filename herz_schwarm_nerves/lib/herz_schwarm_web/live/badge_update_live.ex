@@ -192,6 +192,17 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
             :if={@admin && !@batch.active}
             class="btn btn-go w-full"
             phx-click="batch-start"
+            phx-value-scope="pilot"
+            disabled={!@bridge_connected || !@key_configured || is_nil(@info)}
+            data-confirm="Nur die zwei geeigneten Badges mit dem stärksten Signal aktualisieren?"
+          >
+            Testlauf · maximal 2 Badges
+          </button>
+          <button
+            :if={@admin && !@batch.active}
+            class="btn btn-go w-full mt-3"
+            phx-click="batch-start"
+            phx-value-scope="all"
             disabled={!@bridge_connected || !@key_configured || is_nil(@info)}
             data-confirm="Update-WLAN starten und ältere OTA-Badges gruppenweise aktualisieren?"
           >
@@ -288,10 +299,12 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
 
   def handle_event("trigger", _, %{assigns: %{managed: true}} = socket), do: {:noreply, socket}
 
-  def handle_event("batch-start", _, socket) do
-    msg = OtaBatch.start(socket.assigns.info)
+  def handle_event("batch-start", %{"scope" => scope}, socket) when scope in ["pilot", "all"] do
+    msg = OtaBatch.start(socket.assigns.info, if(scope == "pilot", do: :pilot, else: :all))
     {:noreply, assign(socket, batch: OtaBatch.status(), trigger_error: msg)}
   end
+
+  def handle_event("batch-start", _, socket), do: {:noreply, socket}
 
   def handle_event("batch-stop", _, socket) do
     OtaBatch.cancel()

@@ -1,12 +1,12 @@
 {
-  "release": "1.12.0",
+  "release": "1.12.1",
   "status": "development",
   "protocol": 1,
   "components": {
-    "badge": "1.12.0",
+    "badge": "1.12.1",
     "base": "0.7.0",
     "bridge": "0.7.0",
-    "app": "0.8.1",
+    "app": "0.8.2",
     "flashlib": "0.3.0"
   }
 }

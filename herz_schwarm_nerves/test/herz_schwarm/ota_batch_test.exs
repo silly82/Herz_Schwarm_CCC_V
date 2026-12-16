@@ -2,6 +2,16 @@ defmodule HerzSchwarm.OtaBatchTest do
   use ExUnit.Case, async: true
   alias HerzSchwarm.OtaBatch
 
+  test "Pilot begrenzt auch bei vielen Zielen hart auf zwei unterschiedliche frische MACs" do
+    rows = for n <- 1..25, do: %{mac: to_string(n), rssi: -30 - n, fw: "1.12.0", age_ms: 20}
+    [a, b | rest] = rows
+    peers = [%{a | age_ms: 30000}, %{b | fw: "1.12.1"} | Enum.reverse(rest ++ rest)]
+    assert OtaBatch.plan(peers, {1, 12, 1}, :pilot) == [["3", "4"]]
+    assert OtaBatch.plan(peers, {1, 12, 0}, :pilot) == []
+    assert OtaBatch.plan([a], {1, 12, 1}, :pilot) == [["1"]]
+    assert length(List.flatten(OtaBatch.plan(peers, {1, 12, 1}, :all))) == 23
+  end
+
   test "frische, ältere OTA-Kandidaten in Zehnergruppen, ohne Duplikate" do
     rows = for i <- 1..23, do: %{mac: to_string(i), fw: "1.12.0", age_ms: 123}
 
