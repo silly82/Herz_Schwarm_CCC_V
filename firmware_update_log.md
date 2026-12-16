@@ -126,3 +126,4 @@ Automatisch erzeugt von `scripts/batch_flash_herz_schwarm.sh`. OTA-Zeilen dokume
 | 2026-12-16 18:54:16 +0100 | 1.13.0 | OTA | ok | 34:b7:da:53:6b:c0 |
 | 2026-12-16 18:54:16 +0100 | 1.13.0 | OTA | ok | a0:f2:62:ec:40:f8 |
 | 2026-12-16 18:54:16 +0100 | 1.13.0 | COM9 | ok | f0:f5:bd:6e:29:64 |
+| 2026-12-16 19:14:40 +0100 | 1.14.0 | COM9 | ok | f0:f5:bd:6e:29:64 |

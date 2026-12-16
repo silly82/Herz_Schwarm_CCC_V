@@ -25,6 +25,7 @@ defmodule HerzSchwarm.EffectEngine do
     # Soll-Zeitpunkt des nächsten Beats (monotone ms); nil = keine laufende Beat-Kette
     :beat_next,
     :color,
+    :brightness,
     :auto_rotate,
     :wave_id,
     :wave_running
@@ -99,6 +100,12 @@ defmodule HerzSchwarm.EffectEngine do
     GenServer.cast(__MODULE__, :stop_all)
   end
 
+  def set_brightness(pct) when is_integer(pct) and pct in 5..100 and rem(pct, 5) == 0 do
+    GenServer.cast(__MODULE__, {:brightness, pct})
+  end
+
+  def set_brightness(_), do: {:error, :invalid_brightness}
+
   @doc "Set automatic heart rotation without stopping active effects."
   def set_rotation(enabled) when is_boolean(enabled) do
     GenServer.cast(__MODULE__, {:rotation, enabled})
@@ -121,6 +128,7 @@ defmodule HerzSchwarm.EffectEngine do
   def init(_opts) do
     Process.send_after(self(), :rotation_refresh, 15_000)
     state = %__MODULE__{
+      brightness: 100,
       auto_rotate: true,
       active_mode: 0,
       active_id: 0,
@@ -142,6 +150,18 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   @impl true
+  def handle_cast({:brightness, pct}, state) do
+    case send_brightness(pct) do
+      {:ok, _} ->
+        next = %{state | brightness: pct, send_failed: false}
+        broadcast_state(next)
+        {:noreply, next}
+
+      _ ->
+        send_failed(state)
+    end
+  end
+
   def handle_cast({:rotation, enabled}, state) do
     case send_rotation(enabled) do
       {:ok, _} ->
@@ -296,7 +316,11 @@ defmodule HerzSchwarm.EffectEngine do
   @impl true
   def handle_info(:rotation_refresh, state) do
     Process.send_after(self(), :rotation_refresh, 15_000)
-    if !state.auto_rotate && Bridge.connected?(), do: send_rotation(false)
+    if Bridge.connected?() do
+      if !state.auto_rotate, do: send_rotation(false)
+      send_brightness(state.brightness)
+    end
+
     {:noreply, state}
   end
 
@@ -388,6 +412,10 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   # Reserved multicast targets cannot match a badge's station MAC.
+  defp send_brightness(pct) do
+    send_cmd(%{cmd: "identify", mac: "03:48:45:52:42:" <> Base.encode16(<<pct>>)})
+  end
+
   defp send_rotation(enabled) do
     mac = if enabled, do: "03:48:45:52:5A:01", else: "03:48:45:52:5A:00"
     send_cmd(%{cmd: "identify", mac: mac})
@@ -439,6 +467,7 @@ defmodule HerzSchwarm.EffectEngine do
 
   defp snapshot(state) do
     %{
+      brightness: state.brightness,
       auto_rotate: state.auto_rotate,
       send_failed: state.send_failed == true,
       active_mode: state.active_mode,

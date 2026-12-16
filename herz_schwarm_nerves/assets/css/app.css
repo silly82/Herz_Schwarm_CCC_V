@@ -143,3 +143,14 @@ input[type="range"]::-webkit-slider-thumb {
 .rotation-track::before { content: ""; display: block; width: 18px; height: 18px; background: white; border-radius: 50%; }
 .rotation-switch[aria-checked="true"] .rotation-track { background: #10b981; }
 .rotation-switch[aria-checked="true"] .rotation-track::before { transform: translateX(20px); }
+
+.brightness-value {
+  color: #ffe3a3;
+  background: #493414;
+  border-radius: 8px;
+  padding: .2rem .65rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#brightness-limit { accent-color: #fbbf24; cursor: pointer; margin: .6rem 0; }
+#brightness-limit:disabled { opacity: .5; cursor: not-allowed; }

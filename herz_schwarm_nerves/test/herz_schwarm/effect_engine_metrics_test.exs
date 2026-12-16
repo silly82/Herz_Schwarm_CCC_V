@@ -14,6 +14,24 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
     assert {:error, :invalid_mac} = HerzSchwarm.PeerTracker.identify("03:48:45:52:5a:00")
   end
 
+  test "brightness supports the entire range without interrupting effects" do
+    EffectEngine.trigger_effect(4)
+
+    for pct <- [5, 50, 100] do
+      assert :ok = EffectEngine.set_brightness(pct)
+      assert %{brightness: ^pct, wave_running: true} = EffectEngine.get_state()
+      mac = "03:48:45:52:42:" <> Base.encode16(<<pct>>)
+      assert_receive {:wire, %{"cmd" => "identify", "mac" => ^mac}}
+      assert {:error, :invalid_mac} = HerzSchwarm.PeerTracker.identify(mac)
+    end
+  end
+
+  test "invalid brightness values are rejected" do
+    for pct <- [0, 4, 6, 101, -1, 5.0, nil, "50"] do
+      assert {:error, :invalid_brightness} = EffectEngine.set_brightness(pct)
+    end
+  end
+
   setup do
     o = :sys.get_state(Bridge)
     test_pid = self()

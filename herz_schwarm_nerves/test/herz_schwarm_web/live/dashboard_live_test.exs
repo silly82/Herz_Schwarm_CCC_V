@@ -39,6 +39,13 @@ defmodule HerzSchwarmWeb.DashboardLiveTest do
     assert html =~ ~s(phx-click="rotation")
   end
 
+  test "brightness range is wired to the dashboard" do
+    html = dashboard_html()
+    assert html =~ ~s(id="brightness-limit")
+    assert html =~ ~s(phx-change="brightness")
+    assert html =~ ~s(aria-describedby="brightness-help")
+  end
+
   defp dashboard_html do
     build_conn() |> get("/") |> html_response(200)
   end

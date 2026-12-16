@@ -60,6 +60,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
         bpm: effect.bpm,
         beat_active: effect.beat_active,
         wave_active: effect.wave_running,
+        brightness: effect.brightness,
         auto_rotate: effect.auto_rotate,
         wave_range: 3,
         color: effect.color,
@@ -259,6 +260,29 @@ defmodule HerzSchwarmWeb.DashboardLive do
           <p class="text-sm mt-2 mb-4">
             Sollwert für Badges ab 1.13.0 · Ohne Pi-Signal nach 45 s wieder automatisch.
           </p>
+          <form id="brightness-form" phx-change="brightness" class="mb-4">
+            <label for="brightness-limit" class="flex justify-between items-center">
+              <strong>☀ Maximale Helligkeit</strong>
+              <output for="brightness-limit" class="brightness-value">{@brightness} %</output>
+            </label>
+            <input
+              id="brightness-limit"
+              name="percent"
+              type="range"
+              min="5"
+              max="100"
+              step="5"
+              value={@brightness}
+              phx-debounce="180"
+              disabled={!@bridge_connected}
+              aria-valuetext={"#{@brightness} Prozent"}
+              aria-describedby="brightness-help"
+              class="w-full"
+            />
+            <p id="brightness-help" class="text-sm">
+              Herz und Effekte ab 1.14.0 · 100 % entspricht der bisherigen Obergrenze.
+            </p>
+          </form>
           <h2>🌊 Welle · Abstand der Badges</h2>
 
           <form id="wave-form" phx-change="wave-range" class="mb-3">
@@ -517,6 +541,18 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("page", _, socket), do: {:noreply, socket}
 
+  def handle_event("brightness", %{"percent" => raw}, %{assigns: %{bridge_connected: true}} = socket)
+      when is_binary(raw) and byte_size(raw) <= 3 do
+    case Integer.parse(raw) do
+      {pct, ""} -> EffectEngine.set_brightness(pct)
+      _ -> :ignore
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("brightness", _, socket), do: {:noreply, socket}
+
   def handle_event("rotation", %{"enabled" => value}, %{assigns: %{bridge_connected: true}} = socket)
       when value in ["true", "false"] do
     EffectEngine.set_rotation(value == "true")
@@ -622,6 +658,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
        mode_name: state.mode_name,
        bpm: state.bpm,
        beat_active: state.beat_active,
+       brightness: state.brightness,
        auto_rotate: state.auto_rotate,
        wave_active: state.wave_running
      )}

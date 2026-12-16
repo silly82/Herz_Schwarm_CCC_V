@@ -55,8 +55,8 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   13
-#define FW_VERSION_PATCH   0  // 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_VERSION_MINOR   14
+#define FW_VERSION_PATCH   0  // 1.14.0: Helligkeitslimit. 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     2  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
@@ -233,6 +233,23 @@ uint8_t uniquePeerCount = 0;
 // (Core 1) liest: neighbors, smoothRSSI, heartBeatState/beatCatchup, fx[], wave*,
 // ambient*. loop() kopiert einmal pro Frame unter der Sperre und rendert ohne.
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t brightnessPercent = 100;  // protected by stateMux, retained until restart
+
+static constexpr uint8_t cappedBrightness(uint8_t requested, uint8_t ceiling, uint8_t pct) {
+    const uint8_t limit = (uint16_t)ceiling * pct / 100;
+    return requested < limit ? requested : limit;
+}
+static_assert(cappedBrightness(BRIGHT_MAX, BRIGHT_MAX, 100) == BRIGHT_MAX);
+static_assert(cappedBrightness(FX_BRIGHT, FX_BRIGHT, 50) == FX_BRIGHT / 2);
+static_assert(cappedBrightness(BRIGHT_MIN, BRIGHT_MAX, 50) == BRIGHT_MIN);
+static_assert(cappedBrightness(FX_BRIGHT, FX_BRIGHT, 5) > 0);
+
+static void applyBrightness(uint8_t requested, uint8_t ceiling) {
+    portENTER_CRITICAL(&stateMux);
+    const uint8_t pct = brightnessPercent;
+    portEXIT_CRITICAL(&stateMux);
+    FastLED.setBrightness(cappedBrightness(requested, ceiling, pct));
+}
 float smoothRSSI = -95;
 uint32_t heartBeatState = 0;     // Schwarm-Phase (siehe BEAT_UNITS_PER_PULSE)
 uint32_t beatCatchup = 0;        // noch aufzuholender Vorsprung des schnellsten Peers
@@ -517,7 +534,7 @@ static void otaShow(uint8_t r, uint8_t g, uint8_t b, uint8_t percent) {
             lit--;
         }
     }
-    FastLED.setBrightness(FX_BRIGHT);
+    applyBrightness(FX_BRIGHT, FX_BRIGHT);
     FastLED.show();
 }
 
@@ -737,6 +754,16 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
     // Stationen (Basisstation/Bridge, FW-Major 0) sind keine Badges: nicht als Peer zählen,
     // sonst verschiebt jeder Effekt (und ein laufender Beat dauerhaft) Primzahl/Singularität um eins.
     const bool fromStation = hasVer && rx.ver_major == 0;
+    if (fromStation && rx.mode == SYNC_MODE_IDENTIFY && len == (int)IDENTIFY_PACKET_LEN) {
+        const uint8_t *target = incomingData + sizeof(SyncPacket);
+        static constexpr uint8_t brightnessGroup[] = {0x03, 0x48, 0x45, 0x52, 0x42};
+        if (!memcmp(target, brightnessGroup, sizeof(brightnessGroup))) {
+            if (target[5] >= 5 && target[5] <= 100 && target[5] % 5 == 0)
+                brightnessPercent = target[5];
+            portEXIT_CRITICAL(&stateMux);
+            return;
+        }
+    }
 #if ENABLE_IMU && IMU_AUTO_ROTATE
     // Reserved multicast targets in the existing Identify frame, Bridge 0.7 compatible.
     if (fromStation && rx.mode == SYNC_MODE_IDENTIFY && len == (int)IDENTIFY_PACKET_LEN) {
@@ -1478,7 +1505,9 @@ void loop() {
     // 7. OUTPUT
     // Identify: volle Helligkeit. Ferngesteuerter Effekt (activeMode != 0): feste Helligkeit,
     // auf allen Badges gleich. Sonst (normales Herz, Singularität): Helligkeit nach Nähe.
-    FastLED.setBrightness(identifying ? BRIGHT_MAX : (activeMode != 0 ? FX_BRIGHT : currentBright));
+    const bool effectBrightness = !identifying && activeMode != 0;
+    applyBrightness(identifying ? BRIGHT_MAX : (effectBrightness ? FX_BRIGHT : currentBright),
+                    effectBrightness ? FX_BRIGHT : BRIGHT_MAX);
     FastLED.show();
 
 #if ENABLE_SERIAL_DEBUG

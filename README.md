@@ -423,6 +423,12 @@ Die Waveshare ESP32-S3-Matrix hat einen Beschleunigungssensor (QMI8658, I²C: SD
 | **Herz immer aufrecht:** dreht das Herz in 90°-Schritten nach der Schwerkraft | **an** | `IMU_AUTO_ROTATE=1`, dazu `IMU_ROTATION_OFFSET` (0–3) und `IMU_MIRROR` (0/1) |
 | **Abdunkeln in Ruhe:** nach der eingestellten Zeit ohne Bewegung leuchtet das normale Herz nur mit `BRIGHT_MIN` | **aus** | `IMU_REST_DIM_MS` (z. B. `300000` für 5 min) |
 
+**Maximale Helligkeit ab Badge 1.14.0 und Pi-App 0.10.0**
+
+Unter „Herz immer aufrecht“ begrenzt der Regler die Helligkeit in 5-%-Schritten von 5 bis 100 %. Die Obergrenze gilt anteilig pro Modus. Bei 50 % erreicht das normale Herz höchstens 65 von 130 und ein Effekt 32 von 64. Dunklere Werte bleiben unverändert. Auch „Finden“ und die Update-Anzeige beachten die Grenze.
+
+Die App sendet den Sollwert nach dem Verstellen und alle 15 Sekunden erneut. Ein Badge behält ihn bei Funkverlust bis zum Neustart. Nach einem Neustart von App oder Badge ist der jeweilige Startwert 100 %. Die Bridge 0.7.0 nutzt dafür die reservierte Gruppenadresse `03:48:45:52:42:XX` mit dem Prozentwert als letztem Byte. Ältere Badges ignorieren das Signal.
+
 **Dashboard ab Pi-App 0.9.0** — „Herz immer aufrecht“ gilt für alle erreichbaren Badges ab 1.13.0. Nach 400 ms in einer stabilen Lage dreht sich das Herz in 90°-Schritten. „Aus“ stellt die feste Grundausrichtung wieder her. Schüttelgesten und laufende Effekte bleiben unabhängig.
 
 Der Schalter zeigt den Sollwert der laufenden App ohne Empfangsbestätigung einzelner Badges. Die Bridge 0.7.0 sendet Identifikationspakete mit den reservierten Gruppenadressen `03:48:45:52:5A:00` (aus) und `03:48:45:52:5A:01` (ein). Ältere Badges ignorieren beide. Die App wiederholt „Aus“ alle 15 Sekunden. Nach 45 Sekunden ohne Erneuerung kehrt das Badge zur Automatik zurück. Bei Neustart der App ist der Schalter wieder an.
@@ -470,12 +476,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.13.0 (stabil).
+**Aktueller Stand:** 1.14.0 (Entwicklung). Letzter stabiler Stand 1.13.0.
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.14.0 | Regler für die maximale Helligkeit in der Pi-App 0.10.0. |
 | 1.13.0 | Automatische Herzausrichtung mit Schalter in der Pi-App 0.9.1. USB-Debugausgabe blockiert die Animation nicht mehr. [Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1130). |
 | 1.12.1 | [OTA-Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1121) mit zwei und danach sieben Badges erfolgreich. |
 | 1.12.0 | Temporäres Update-WLAN, adressierte Gruppen und Download-Nachweis. |
@@ -515,10 +522,10 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.13.0 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.14.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.9.1 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.10.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).
