@@ -154,3 +154,16 @@ input[type="range"]::-webkit-slider-thumb {
 }
 #brightness-limit { accent-color: #fbbf24; cursor: pointer; margin: .6rem 0; }
 #brightness-limit:disabled { opacity: .5; cursor: not-allowed; }
+
+.controller-timeout {
+  background: #1e334b;
+  color: #e0f2fe;
+  border: 1px solid #6093bc;
+  border-radius: 8px;
+  padding: .55rem;
+  font-weight: 600;
+  max-width: 52%;
+  cursor: pointer;
+}
+.controller-timeout:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
+.controller-timeout:disabled { opacity: .55; cursor: not-allowed; }

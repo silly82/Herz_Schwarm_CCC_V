@@ -17,7 +17,7 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
   test "brightness supports the entire range without interrupting effects" do
     EffectEngine.trigger_effect(4)
 
-    for pct <- [5, 50, 100] do
+    for pct <- [5, 100, 50] do
       assert :ok = EffectEngine.set_brightness(pct)
       assert %{brightness: ^pct, wave_running: true} = EffectEngine.get_state()
       mac = "03:48:45:52:42:" <> Base.encode16(<<pct>>)
@@ -29,6 +29,44 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
   test "invalid brightness values are rejected" do
     for pct <- [0, 4, 6, 101, -1, 5.0, nil, "50"] do
       assert {:error, :invalid_brightness} = EffectEngine.set_brightness(pct)
+    end
+  end
+
+  test "initial limits are 60 seconds and half brightness" do
+    assert {:ok, %{brightness: 50, controller_timeout: 60, auto_rotate: true}} =
+             EffectEngine.init([])
+  end
+
+  test "timeout wire values preserve brightness and orientation" do
+    EffectEngine.set_rotation(false)
+    EffectEngine.set_brightness(35)
+
+    for seconds <- EffectEngine.controller_timeouts() do
+      EffectEngine.set_controller_timeout(seconds)
+      assert %{controller_timeout: ^seconds, auto_rotate: false, brightness: 35} =
+               EffectEngine.get_state()
+
+      mac = "03:48:45:52:54:" <> Base.encode16(<<128 + div(seconds, 5)>>)
+      assert_receive {:wire, %{"cmd" => "identify", "mac" => ^mac}}
+      assert {:error, :invalid_mac} = HerzSchwarm.PeerTracker.identify(mac)
+    end
+
+    EffectEngine.set_rotation(true)
+    EffectEngine.set_brightness(50)
+    EffectEngine.set_controller_timeout(60)
+    assert_receive {:wire, %{"mac" => "03:48:45:52:54:0C"}}
+  end
+
+  test "refresh transmits both defaults even when no effect is running" do
+    {:ok, state} = EffectEngine.init([])
+    assert {:noreply, ^state} = EffectEngine.handle_info(:controller_refresh, state)
+    assert_receive {:wire, %{"cmd" => "identify", "mac" => "03:48:45:52:54:0C"}}
+    assert_receive {:wire, %{"cmd" => "identify", "mac" => "03:48:45:52:42:32"}}
+  end
+
+  test "invalid controller timeouts are ignored" do
+    for seconds <- [0, 15, 31, 301, -1, nil, "60"] do
+      assert {:error, :invalid_timeout} = EffectEngine.set_controller_timeout(seconds)
     end
   end
 

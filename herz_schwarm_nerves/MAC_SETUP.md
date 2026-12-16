@@ -1,6 +1,6 @@
 # Nerves-Controller: Entwicklung auf macOS und Betrieb auf dem Raspberry Pi
 
-Entwicklungsstand 1.14.0 mit App 0.10.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
+Entwicklungsstand 1.15.0 mit App 0.11.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
 
 Der Nerves-Controller ist als Nerves-Firmware-Image für **Raspberry Pi 4** angelegt. Dieselbe Code-Basis läuft aber als **normale Elixir/Phoenix-App** — auf dem Mac zum Entwickeln und Testen der Web-UI, auf dem Pi im Betrieb (systemd-Dienst, ohne Nerves-Build, ohne SD-Karten-Image).
 
@@ -262,7 +262,7 @@ UART_DEVICE=/dev/cu.usbmodem14101 mix phx.server
 - Knopf **„Alle Effekte auf den Badges stoppen“** (sendet Modus 12, ab App 0.2.2 / Bridge 0.4.2 mit eigener Kennung je Stopp)
 - Ab App 0.3.0 / Bridge 0.5.0: Link zur Seite **`/badge-update`** (siehe „Badge-Update per Funk“)
 - Seite **`/diagnose`**: Zähler, Bridge-Uptime/Heap, Log-Filter, RSSI-Verlauf der Badges
-- Effekte laufen **endlos**, bis gestoppt wird. Beat ist ein 150-ms-Puls, „Badge finden“ (Identify) blinkt 10 s grün
+- Dauereffekte laufen bis zum Stopp oder Controller-Timeout (ab 1.15.0, Standard 60 s). Beat ist ein 150-ms-Puls, „Badge finden“ (Identify) blinkt 10 s grün
 - **Stolperstein:** BPM-Slider und Ambient-Farbwähler müssen **innerhalb** eines Formulars gebunden sein
   (`form`/`field` mit `phx-change`) — LiveView feuert `phx-change` auf Einzel-Inputs nicht, ohne Formular
   ändern die Regler nichts an den Effekten
@@ -639,7 +639,7 @@ sind zufällig im Bereich 100001…2³²−1 statt eines Zählers, der nach eine
 
 Behoben ab App 0.2.0 / Bridge 0.4.0 / Badge 1.5.0: BPM-Slider und Ambient-Farbwähler änderten nichts an den
 Effekten (`phx-change` feuert auf Einzel-Inputs nur innerhalb eines Formulars — die Regler sind jetzt in
-einem `form`/`field` mit `phx-change` gebunden); Effekte laufen endlos bis zum Stopp (Knopf „Alle Effekte
+einem `form`/`field` mit `phx-change` gebunden); Effekte laufen bis zum Timeout oder Stopp (Knopf „Alle Effekte
 auf den Badges stoppen“, Modus 12); Tap-Zähler Kette Badge → `{"evt":"tap",…}` → Dashboard-Karte
 „Tap-Counter“; LED-Farbordnung am Badge ist RGB (nicht BGR/GRB). Die Farbabnahme selbst (Rot/Blau an den
 1.5.0-Badges) ist im Feld noch zu prüfen.

@@ -60,6 +60,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
         bpm: effect.bpm,
         beat_active: effect.beat_active,
         wave_active: effect.wave_running,
+        controller_timeout: effect.controller_timeout,
         brightness: effect.brightness,
         auto_rotate: effect.auto_rotate,
         wave_range: 3,
@@ -258,7 +259,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
             <span class="rotation-track" aria-hidden="true"></span>
           </button>
           <p class="text-sm mt-2 mb-4">
-            Sollwert für Badges ab 1.13.0 · Ohne Pi-Signal nach 45 s wieder automatisch.
+            Ab 1.15.0 gilt der Controller-Timeout. Bei 1.13 und 1.14 gelten 45 s.
           </p>
           <form id="brightness-form" phx-change="brightness" class="mb-4">
             <label for="brightness-limit" class="flex justify-between items-center">
@@ -280,7 +281,31 @@ defmodule HerzSchwarmWeb.DashboardLive do
               class="w-full"
             />
             <p id="brightness-help" class="text-sm">
-              Herz und Effekte ab 1.14.0 · 100 % entspricht der bisherigen Obergrenze.
+              Standard 50 % · 100 % entspricht der bisherigen Obergrenze.
+            </p>
+          </form>
+          <form id="timeout-form" phx-change="controller-timeout" class="mb-4">
+            <div class="flex items-center justify-between gap-2">
+              <label for="controller-timeout"><strong>Controller-Timeout</strong></label>
+              <select
+                id="controller-timeout"
+                name="seconds"
+                disabled={!@bridge_connected}
+                aria-describedby="timeout-help"
+                class="controller-timeout"
+              >
+                <option
+                  :for={seconds <- EffectEngine.controller_timeouts()}
+                  value={seconds}
+                  selected={seconds == @controller_timeout}
+                >
+                  {seconds} s{if seconds == 60, do: " · Standard", else: ""}
+                </option>
+              </select>
+            </div>
+            <p id="timeout-help" class="text-sm mt-2">
+              Ab 1.15.0 endet nach {@controller_timeout} s ohne Controller-Signal der Effekt.
+              Das Herz richtet sich wieder auf. Das Helligkeitslimit bleibt erhalten.
             </p>
           </form>
           <h2>🌊 Welle · Abstand der Badges</h2>
@@ -541,6 +566,18 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("page", _, socket), do: {:noreply, socket}
 
+  def handle_event("controller-timeout", %{"seconds" => raw}, %{assigns: %{bridge_connected: true}} = socket)
+      when is_binary(raw) and byte_size(raw) <= 3 do
+    case Integer.parse(raw) do
+      {seconds, ""} -> EffectEngine.set_controller_timeout(seconds)
+      _ -> :ignore
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("controller-timeout", _, socket), do: {:noreply, socket}
+
   def handle_event("brightness", %{"percent" => raw}, %{assigns: %{bridge_connected: true}} = socket)
       when is_binary(raw) and byte_size(raw) <= 3 do
     case Integer.parse(raw) do
@@ -658,6 +695,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
        mode_name: state.mode_name,
        bpm: state.bpm,
        beat_active: state.beat_active,
+       controller_timeout: state.controller_timeout,
        brightness: state.brightness,
        auto_rotate: state.auto_rotate,
        wave_active: state.wave_running

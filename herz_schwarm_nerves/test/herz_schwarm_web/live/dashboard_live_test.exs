@@ -46,6 +46,14 @@ defmodule HerzSchwarmWeb.DashboardLiveTest do
     assert html =~ ~s(aria-describedby="brightness-help")
   end
 
+  test "controller timeout selector offers the supported limits" do
+    html = dashboard_html()
+    assert html =~ ~s(phx-change="controller-timeout")
+    assert html =~ ~s(id="controller-timeout")
+    assert html =~ "60 s · Standard"
+    assert html =~ "300 s"
+  end
+
   defp dashboard_html do
     build_conn() |> get("/") |> html_response(200)
   end

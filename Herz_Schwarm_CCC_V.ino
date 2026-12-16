@@ -55,8 +55,8 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   14
-#define FW_VERSION_PATCH   0  // 1.14.0: Helligkeitslimit. 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_VERSION_MINOR   15
+#define FW_VERSION_PATCH   0  // 1.15.0: Controller-Timeout, 50 % Starthelligkeit. 1.14.0: Helligkeitslimit. 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     2  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
@@ -233,7 +233,7 @@ uint8_t uniquePeerCount = 0;
 // (Core 1) liest: neighbors, smoothRSSI, heartBeatState/beatCatchup, fx[], wave*,
 // ambient*. loop() kopiert einmal pro Frame unter der Sperre und rendert ohne.
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
-static uint8_t brightnessPercent = 100;  // protected by stateMux, retained until restart
+static uint8_t brightnessPercent = 50;  // protected by stateMux, retained until restart
 
 static constexpr uint8_t cappedBrightness(uint8_t requested, uint8_t ceiling, uint8_t pct) {
     const uint8_t limit = (uint16_t)ceiling * pct / 100;
@@ -732,9 +732,18 @@ static inline bool isPrimeFast(uint8_t n) {
     return (n < 27) ? primeLUT[n] : false;
 }
 
-#if ENABLE_IMU && IMU_AUTO_ROTATE
-static uint32_t rotationOffUntil = 0;  // guarded by stateMux
-#endif
+#include "ControllerTimeout.h"
+static ControllerTimeout controller;
+
+// Local only. Do not broadcast a stop to neighbours that still hear the Pi.
+// Keep effect IDs to suppress delayed echoes and preserve local Morse pulses.
+static void checkController(uint32_t now) {
+    if (!controller.expire(now)) return;
+    for (int i = 0; i < E_COUNT; ++i) {
+        if (i == E_VIRUS && fx[i].id && fx[i].id <= MORSE_VIRUS_ID_MAX) continue;
+        fx[i].active = false;
+    }
+}
 
 void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingData, int len) {
     if (len < (int)SYNC_PACKET_LEGACY_LEN) return;
@@ -754,12 +763,24 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
     // Stationen (Basisstation/Bridge, FW-Major 0) sind keine Badges: nicht als Peer zählen,
     // sonst verschiebt jeder Effekt (und ein laufender Beat dauerhaft) Primzahl/Singularität um eins.
     const bool fromStation = hasVer && rx.ver_major == 0;
+    checkController(now);
+    if (fromStation && ((rx.mode >= SYNC_MODE_VIRUS && rx.mode <= SYNC_MODE_STROBE) ||
+                        rx.mode == SYNC_MODE_WAVE_STOP || rx.mode == SYNC_MODE_STOP_ALL))
+        controller.contact(now);
     if (fromStation && rx.mode == SYNC_MODE_IDENTIFY && len == (int)IDENTIFY_PACKET_LEN) {
         const uint8_t *target = incomingData + sizeof(SyncPacket);
+        static constexpr uint8_t timeoutGroup[] = {0x03, 0x48, 0x45, 0x52, 0x54};
+        if (!memcmp(target, timeoutGroup, sizeof(timeoutGroup))) {
+            controller.configure(now, target[5]);
+            portEXIT_CRITICAL(&stateMux);
+            return;
+        }
         static constexpr uint8_t brightnessGroup[] = {0x03, 0x48, 0x45, 0x52, 0x42};
         if (!memcmp(target, brightnessGroup, sizeof(brightnessGroup))) {
-            if (target[5] >= 5 && target[5] <= 100 && target[5] % 5 == 0)
+            if (target[5] >= 5 && target[5] <= 100 && target[5] % 5 == 0) {
+                controller.contact(now);
                 brightnessPercent = target[5];
+            }
             portEXIT_CRITICAL(&stateMux);
             return;
         }
@@ -770,7 +791,8 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
         const uint8_t *target = incomingData + sizeof(SyncPacket);
         static constexpr uint8_t prefix[] = {0x03, 0x48, 0x45, 0x52, 0x5A};
         if (!memcmp(target, prefix, sizeof(prefix)) && target[5] <= 1) {
-            rotationOffUntil = target[5] ? 0 : now + 45000U;
+            controller.contact(now);
+            controller.rotate = target[5] != 0;
             portEXIT_CRITICAL(&stateMux);
             return;
         }
@@ -794,6 +816,11 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
         } else if (ahead > 0 && (uint32_t)ahead > beatCatchup) {
             beatCatchup = (uint32_t)ahead;
         }
+    }
+
+    if (!fromStation && controller.blockRelay(rx.mode, rx.virusID)) {
+        portEXIT_CRITICAL(&stateMux);
+        return;
     }
 
     #define FX_START(idx, rxid) do { if ((rxid) != fx[idx].id) { fx[idx].id = (rxid); fx[idx].startTime = now; fx[idx].active = true; } } while(0)
@@ -1015,8 +1042,7 @@ static void imuPoll(uint32_t now) {
     if (imuFlutter && (int32_t)(now - imuFlutterUntil) >= 0) imuFlutter = false;
 #if IMU_AUTO_ROTATE
     portENTER_CRITICAL(&stateMux);
-    if (rotationOffUntil && (int32_t)(millis() - rotationOffUntil) >= 0) rotationOffUntil = 0;
-    const bool rotate = !rotationOffUntil;
+    const bool rotate = controller.rotate;
     portEXIT_CRITICAL(&stateMux);
     if (!rotate) heartRot = 0;
 #endif
@@ -1226,6 +1252,8 @@ void loop() {
     // now neu lesen: OnDataRecv kann seit Loop-Beginn lastSeen/startTime auf einen
     // späteren Wert gesetzt haben, now - x würde sonst überlaufen (Peer/Effekt weg).
     now = millis();
+
+    checkController(now);
 
     // 2. PEER COUNT & TIMEOUT CLEANUP + stärkstes Signal (= nächstes Badge)
     float nearRSSI;

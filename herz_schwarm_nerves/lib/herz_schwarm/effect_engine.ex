@@ -25,6 +25,7 @@ defmodule HerzSchwarm.EffectEngine do
     # Soll-Zeitpunkt des nächsten Beats (monotone ms); nil = keine laufende Beat-Kette
     :beat_next,
     :color,
+    :controller_timeout,
     :brightness,
     :auto_rotate,
     :wave_id,
@@ -100,6 +101,15 @@ defmodule HerzSchwarm.EffectEngine do
     GenServer.cast(__MODULE__, :stop_all)
   end
 
+  @timeouts [30, 45, 60, 90, 120, 180, 300]
+  def controller_timeouts, do: @timeouts
+
+  def set_controller_timeout(seconds) when seconds in @timeouts do
+    GenServer.cast(__MODULE__, {:controller_timeout, seconds})
+  end
+
+  def set_controller_timeout(_), do: {:error, :invalid_timeout}
+
   def set_brightness(pct) when is_integer(pct) and pct in 5..100 and rem(pct, 5) == 0 do
     GenServer.cast(__MODULE__, {:brightness, pct})
   end
@@ -126,9 +136,10 @@ defmodule HerzSchwarm.EffectEngine do
 
   @impl true
   def init(_opts) do
-    Process.send_after(self(), :rotation_refresh, 15_000)
+    Process.send_after(self(), :controller_refresh, 10_000)
     state = %__MODULE__{
-      brightness: 100,
+      controller_timeout: 60,
+      brightness: 50,
       auto_rotate: true,
       active_mode: 0,
       active_id: 0,
@@ -150,6 +161,18 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   @impl true
+  def handle_cast({:controller_timeout, seconds}, state) do
+    case send_timeout(seconds, state.auto_rotate) do
+      {:ok, _} ->
+        next = %{state | controller_timeout: seconds, send_failed: false}
+        broadcast_state(next)
+        {:noreply, next}
+
+      _ ->
+        send_failed(state)
+    end
+  end
+
   def handle_cast({:brightness, pct}, state) do
     case send_brightness(pct) do
       {:ok, _} ->
@@ -314,9 +337,11 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   @impl true
-  def handle_info(:rotation_refresh, state) do
-    Process.send_after(self(), :rotation_refresh, 15_000)
+  def handle_info(:controller_refresh, state) do
+    Process.send_after(self(), :controller_refresh, 10_000)
+
     if Bridge.connected?() do
+      send_timeout(state.controller_timeout, state.auto_rotate)
       if !state.auto_rotate, do: send_rotation(false)
       send_brightness(state.brightness)
     end
@@ -412,6 +437,12 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   # Reserved multicast targets cannot match a badge's station MAC.
+  # Five-second units and the orientation override share a single byte.
+  defp send_timeout(seconds, rotate) do
+    code = div(seconds, 5) + if(rotate, do: 0, else: 128)
+    send_cmd(%{cmd: "identify", mac: "03:48:45:52:54:" <> Base.encode16(<<code>>)})
+  end
+
   defp send_brightness(pct) do
     send_cmd(%{cmd: "identify", mac: "03:48:45:52:42:" <> Base.encode16(<<pct>>)})
   end
@@ -467,6 +498,7 @@ defmodule HerzSchwarm.EffectEngine do
 
   defp snapshot(state) do
     %{
+      controller_timeout: state.controller_timeout,
       brightness: state.brightness,
       auto_rotate: state.auto_rotate,
       send_failed: state.send_failed == true,
