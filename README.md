@@ -159,7 +159,7 @@ Ein Schwarm von 8x8 LED Herz-Badges auf Basis der **Waveshare ESP32-S3-Matrix**.
 - **Fernauslösung (Basisstation):** Kompatibles `SyncPacket` mit `mode` **1** (Virus), **2** (Regenbogen / Singularity-Optik), **3** (Primzahl-Party), **4** (Welle / RSSI-Ripple, 4-s-Zyklus), **5** (Beat-Puls ~150 ms), **6** (RSSI-Zonen-Farben), **7** (Ambient-Farbe), **8** (Strobe), **9** (Badge finden — nur das Badge mit der Ziel-MAC blinkt grün), **10** (Welle stoppen — beendet die laufende Welle, ab Badge-FW 1.4.1), **11** (Tap-Meldung — `virusID` = Tap-Zählerstand), **12** (Alle stoppen — global, `virusID` = Kennung des Stopps), **13** (Funk-Update auslösen — nur App + Bridge, ab Badge-FW 1.7.0). Ab Badge-FW **1.5.0** laufen alle visuellen Effekte **endlos**, bis man sie stoppt oder ein neu gestarteter visueller Effekt sie ersetzt („letzter Effekt gewinnt" — Beat und Identify bleiben dabei erhalten). Die früheren festen Fenster (Virus 3 s, Regenbogen 15 s, Primzahl 12 s, Zonen 5 s, Ambient 30 s, Strobe 2 s) sind nur noch **nominale Zykluslängen**, nach denen der Effekt sich wiederholt. Ausnahmen: **Beat** bleibt ein 150-ms-Puls pro Paket, **Identify** (Modus 9) bleibt 10 s. Neue `virusID` pro Effekt verhindert Doppel-Trigger; während eines Effekts wird der passende `mode` weitergesendet (Kettenreaktion im Schwarm).
 - **Tap-Counter (BOOT-Taste, ab Badge-FW 1.5.0):** Kurze Drücke auf die BOOT-Taste (**≤ 250 ms** — dieselben Ereignisse, die in der Morse-Eingabe ein Punkt sind; Morse unverändert) werden gezählt und als Modus `11` gemeldet (`virusID` = Zählerstand, monoton; 3× im 60-ms-Abstand plus Nachsendung nach 1,2 s, einmal beim Start). Andere Badges leiten fremde Tap-Pakete begrenzt weiter (**23 Byte** mit angehängter Ursprungs-MAC) und merken sich je MAC den höchsten Stand (Dedup). Der Zählerstand wird gedrosselt in NVS gespeichert (Namespace `hstap`, regulär höchstens einmal in 30 s). Ab 1.9.0 puffert das Relay bis zu 25 Absender und behält je MAC den höchsten Stand. Vor dem OTA-Start sichert das Badge offene Taps. Scheitert das Speichern, versucht es das Badge nach 30 s genau einmal erneut. Bei erneutem Fehler bricht es den Update-Auftrag ab. Bei Stromausfall können ungesicherte Taps verloren gehen. In der Nerves-App endet die Kette als **Tap-Counter-Karte** (Gesamtsumme und je Badge, Reset mit Rückfrage — Reset setzt nur die Anzeige auf 0, die Badge-Zähler laufen weiter).
 - **Alle stoppen (Modus `12`, ab Badge-FW 1.5.0):** Globaler Stopp. Ab Badge-FW 1.6.0 / Basisstation 0.4.2 / Bridge 0.4.2 / App 0.2.2 trägt jeder Stopp eine eigene Kennung im `virusID`-Feld und wirkt je Badge genau einmal — ein verspätetes Echo schaltet so keinen Effekt mehr ab, der nach dem Stopp gestartet wurde (`virusID = 0` von älteren Sendern wird weiter verstanden, dann ohne diesen Schutz). Badges deaktivieren alle Effekt-Slots außer Identify und leiten den Stopp begrenzt weiter (max. 3 Sendungen, ~60 ms Abstand, dann 1000 ms Sperre — gleiches Muster wie der Wellen-Stopp). Erreichbar über Dashboard-Knopf „Alle Effekte auf den Badges stoppen", Basisstation-Knopf „⏹ Alle stoppen", `POST /api/effect?m=12` oder MQTT-Payload `12`.
-- **Bewegungssensor (ab Badge-FW 1.8.0):** Schütteln lässt das Herz 1,5 s mit weißen Funken flattern. Optional: „Herz immer aufrecht" und Abdunkeln in Ruhe (beides standardmäßig aus). Schütteln mit 1.12.1 am Gerät bestätigt. Siehe *Bewegungssensor*.
+- **Bewegungssensor (ab Badge-FW 1.8.0):** Schütteln lässt das Herz 1,5 s mit weißen Funken flattern. Ab 1.13.0 ist „Herz immer aufrecht“ aktiv. Abdunkeln in Ruhe bleibt aus. Schütteln mit 1.12.1 am Gerät bestätigt. Siehe *Bewegungssensor*.
 - **Funk-Update (ab Badge-FW 1.7.0):** Badges laden eine neue Firmware selbst per WLAN, ausgelöst über den Schwarm-Funk von der App-Seite `/badge-update` (Modus `13`, mit Schlüssel abgesichert). Nur in Builds mit `ota_secret.h`; am Gerät noch nicht getestet — siehe *Funk-Update der Badges*.
 - **Nerves-Controller (Raspberry Pi):** Optionale Elixir/Nerves-App (`herz_schwarm_nerves/`) steuert den Schwarm über einen USB-ESP32-Bridge (ESP-NOW). LiveView Web-UI für Effekt-Steuerung, Beat-Tap-Tempo, Ambient-Farbwahl. Koexistiert mit der Basisstation auf Kanal 13. **Dev-Start auf Mac** (ohne Nerves-Build): siehe `herz_schwarm_nerves/MAC_SETUP.md`. Ab App 0.2.0 / Bridge 0.3.0 steuert die Seite **`/bridge-update`** die Bridge-Firmware per **UART-OTA** über das bestehende USB-Kabel (kein WLAN, kein `esptool`) — die Bridge braucht dafür einmalig einen USB-Flash mit dem neuen Partition-Schema `min_spiffs`; Details in Punkt 12 der nummerierten Doku. Ab App 0.2.0 / Bridge 0.4.0 zusätzlich im Dashboard: **Tap-Counter-Karte** (Modus `11`) und Knopf „Alle Effekte auf den Badges stoppen" (Modus `12`); BPM-Slider und Farbwähler wurden in Formulare gesetzt (vorher kamen Tempo- und Farbänderungen nie an) und das Verschieben des Tempo-Sliders startet den Beat nicht mehr. Ab App 0.3.0 / Bridge 0.5.0 löst die Seite **`/badge-update`** das Funk-Update der Badges aus. Betrieb auch direkt auf **Raspberry Pi OS** (systemd-Dienst, ohne Nerves-Firmware) — siehe *Betrieb auf dem Raspberry Pi*.
 
@@ -415,13 +415,17 @@ Badges holen sich eine neue Firmware selbst per WLAN, ausgelöst über den Schwa
 
 ### Bewegungssensor (ab Badge 1.8.0)
 
-Die Waveshare ESP32-S3-Matrix hat einen Beschleunigungssensor (QMI8658, I²C: SDA GPIO 11, SCL GPIO 12, Adresse `0x6B`). Die Firmware liest ihn 25-mal pro Sekunde. **Schütteltest am 16.12.2026 mit 1.12.1 bestanden. Automatische Drehung und Abdunkeln in Ruhe sind noch ungetestet.** Antwortet beim Start kein passender Sensor oder meldet er in Ruhe nicht etwa 1 g, bleibt alles aus und das Badge läuft wie bisher. Ganz abschalten: `-DENABLE_IMU=0`.
+Die Waveshare ESP32-S3-Matrix hat einen Beschleunigungssensor (QMI8658, I²C: SDA GPIO 11, SCL GPIO 12, Adresse `0x6B`). Die Firmware liest ihn 25-mal pro Sekunde. **Schütteltest am 16.12.2026 mit 1.12.1 bestanden. Drehung in allen vier Lagen am USB-Badge bestätigt. Abdunkeln in Ruhe bleibt ungetestet.** Antwortet beim Start kein passender Sensor oder meldet er in Ruhe nicht etwa 1 g, bleibt alles aus und das Badge läuft wie bisher. Ganz abschalten: `-DENABLE_IMU=0`.
 
 | Funktion | Standard | Schalter |
 |---|---|---|
 | **Schütteln → Herzflattern:** 1,5 s weiße Funken über dem normalen Herz, nur am eigenen Badge und nur ohne ferngesteuerten Effekt | an | Schwelle `IMU_SHAKE_G` (1,2 g), `IMU_SHAKE_HITS`, `IMU_FLUTTER_MS` |
-| **Herz immer aufrecht:** dreht das Herz in 90°-Schritten nach der Schwerkraft | **aus** | `IMU_AUTO_ROTATE=1`, dazu `IMU_ROTATION_OFFSET` (0–3) und `IMU_MIRROR` (0/1) |
+| **Herz immer aufrecht:** dreht das Herz in 90°-Schritten nach der Schwerkraft | **an** | `IMU_AUTO_ROTATE=1`, dazu `IMU_ROTATION_OFFSET` (0–3) und `IMU_MIRROR` (0/1) |
 | **Abdunkeln in Ruhe:** nach der eingestellten Zeit ohne Bewegung leuchtet das normale Herz nur mit `BRIGHT_MIN` | **aus** | `IMU_REST_DIM_MS` (z. B. `300000` für 5 min) |
+
+**Dashboard ab Pi-App 0.9.0** — „Herz immer aufrecht“ gilt für alle erreichbaren Badges ab 1.13.0. Nach 400 ms in einer stabilen Lage dreht sich das Herz in 90°-Schritten. „Aus“ stellt die feste Grundausrichtung wieder her. Schüttelgesten und laufende Effekte bleiben unabhängig.
+
+Der Schalter zeigt den Sollwert der laufenden App ohne Empfangsbestätigung einzelner Badges. Die Bridge 0.7.0 sendet Identifikationspakete mit den reservierten Gruppenadressen `03:48:45:52:5A:00` (aus) und `03:48:45:52:5A:01` (ein). Ältere Badges ignorieren beide. Die App wiederholt „Aus“ alle 15 Sekunden. Nach 45 Sekunden ohne Erneuerung kehrt das Badge zur Automatik zurück. Bei Neustart der App ist der Schalter wieder an.
 
 **„Herz immer aufrecht" einmessen** (einmal für den Board-Typ, weil die Lage des Sensors zur LED-Matrix nicht aus den Unterlagen hervorgeht):
 
@@ -466,12 +470,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.12.1 (stabil).
+**Aktueller Stand:** 1.13.0 (Entwicklung). Letzte stabile Version 1.12.1.
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.13.0 | Automatische Herzausrichtung mit Schalter in der Pi-App 0.9.0. |
 | 1.12.1 | [OTA-Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1121) mit zwei und danach sieben Badges erfolgreich. |
 | 1.12.0 | Temporäres Update-WLAN, adressierte Gruppen und Download-Nachweis. |
 | 1.11.0 | Fünf Abstandsprofile für die Welle im Pi-Dashboard. |
@@ -510,10 +515,10 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.12.1 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.13.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.8.2 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.9.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).

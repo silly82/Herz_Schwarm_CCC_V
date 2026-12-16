@@ -3,6 +3,17 @@ defmodule HerzSchwarm.EffectEngineMetricsTest do
 
   alias HerzSchwarm.{Bridge, EffectEngine, Metrics}
 
+  test "rotation changes preserve the wave and use reserved group addresses" do
+    EffectEngine.trigger_effect(4)
+    EffectEngine.set_rotation(false)
+    assert %{auto_rotate: false, wave_running: true} = EffectEngine.get_state()
+    assert_receive {:wire, %{"cmd" => "identify", "mac" => "03:48:45:52:5A:00"}}
+    EffectEngine.set_rotation(true)
+    assert %{auto_rotate: true, wave_running: true} = EffectEngine.get_state()
+    assert_receive {:wire, %{"cmd" => "identify", "mac" => "03:48:45:52:5A:01"}}
+    assert {:error, :invalid_mac} = HerzSchwarm.PeerTracker.identify("03:48:45:52:5a:00")
+  end
+
   setup do
     o = :sys.get_state(Bridge)
     test_pid = self()

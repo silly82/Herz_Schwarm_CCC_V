@@ -60,6 +60,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
         bpm: effect.bpm,
         beat_active: effect.beat_active,
         wave_active: effect.wave_running,
+        auto_rotate: effect.auto_rotate,
         wave_range: 3,
         color: effect.color,
         color_hex: color_to_hex(effect.color),
@@ -240,6 +241,22 @@ defmodule HerzSchwarmWeb.DashboardLive do
         </div>
 
         <div class="card">
+          <button
+            id="heart-rotation"
+            type="button"
+            role="switch"
+            aria-label="Herz immer aufrecht"
+            aria-checked={to_string(@auto_rotate)}
+            phx-click="rotation"
+            phx-value-enabled={to_string(!@auto_rotate)}
+            disabled={!@bridge_connected}
+            class={"btn w-full #{if @auto_rotate, do: "btn-effect", else: "btn-stop"}"}
+          >
+            Herz immer aufrecht · {if @auto_rotate, do: "Ein", else: "Aus"}
+          </button>
+          <p class="text-sm mt-2 mb-4">
+            Sollwert für Badges ab 1.13.0 · Ohne Pi-Signal nach 45 s wieder automatisch.
+          </p>
           <h2>🌊 Welle · Abstand der Badges</h2>
 
           <form id="wave-form" phx-change="wave-range" class="mb-3">
@@ -498,6 +515,14 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("page", _, socket), do: {:noreply, socket}
 
+  def handle_event("rotation", %{"enabled" => value}, %{assigns: %{bridge_connected: true}} = socket)
+      when value in ["true", "false"] do
+    EffectEngine.set_rotation(value == "true")
+    {:noreply, socket}
+  end
+
+  def handle_event("rotation", _, socket), do: {:noreply, socket}
+
   def handle_event("wave-range", %{"level" => level}, socket)
       when level in ["1", "2", "3", "4", "5"] do
     {:noreply, assign(socket, wave_range: String.to_integer(level))}
@@ -595,6 +620,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
        mode_name: state.mode_name,
        bpm: state.bpm,
        beat_active: state.beat_active,
+       auto_rotate: state.auto_rotate,
        wave_active: state.wave_running
      )}
   end

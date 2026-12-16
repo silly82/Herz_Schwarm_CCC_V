@@ -25,6 +25,7 @@ defmodule HerzSchwarm.EffectEngine do
     # Soll-Zeitpunkt des nächsten Beats (monotone ms); nil = keine laufende Beat-Kette
     :beat_next,
     :color,
+    :auto_rotate,
     :wave_id,
     :wave_running
   ]
@@ -98,6 +99,11 @@ defmodule HerzSchwarm.EffectEngine do
     GenServer.cast(__MODULE__, :stop_all)
   end
 
+  @doc "Set automatic heart rotation without stopping active effects."
+  def set_rotation(enabled) when is_boolean(enabled) do
+    GenServer.cast(__MODULE__, {:rotation, enabled})
+  end
+
   @doc "Get current effect state snapshot."
   def get_state do
     GenServer.call(__MODULE__, :get_state)
@@ -113,7 +119,9 @@ defmodule HerzSchwarm.EffectEngine do
 
   @impl true
   def init(_opts) do
+    Process.send_after(self(), :rotation_refresh, 15_000)
     state = %__MODULE__{
+      auto_rotate: true,
       active_mode: 0,
       active_id: 0,
       bpm: 0,
@@ -134,6 +142,18 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   @impl true
+  def handle_cast({:rotation, enabled}, state) do
+    case send_rotation(enabled) do
+      {:ok, _} ->
+        next = %{state | auto_rotate: enabled, send_failed: false}
+        broadcast_state(next)
+        {:noreply, next}
+
+      _ ->
+        send_failed(state)
+    end
+  end
+
   def handle_cast({:trigger, mode, opts}, state) do
     # Stopp (10) nutzt die ID der laufenden Welle, sonst eine neue ID
     id = if mode == 10, do: state.wave_id || 0, else: new_id()
@@ -274,6 +294,12 @@ defmodule HerzSchwarm.EffectEngine do
   end
 
   @impl true
+  def handle_info(:rotation_refresh, state) do
+    Process.send_after(self(), :rotation_refresh, 15_000)
+    if !state.auto_rotate && Bridge.connected?(), do: send_rotation(false)
+    {:noreply, state}
+  end
+
   def handle_info(:beat_tick, %{beat_active: true, bpm: bpm} = state) when bpm > 0 do
     id = new_id()
 
@@ -361,6 +387,12 @@ defmodule HerzSchwarm.EffectEngine do
     {:noreply, state}
   end
 
+  # Reserved multicast targets cannot match a badge's station MAC.
+  defp send_rotation(enabled) do
+    mac = if enabled, do: "03:48:45:52:5A:01", else: "03:48:45:52:5A:00"
+    send_cmd(%{cmd: "identify", mac: mac})
+  end
+
   defp send_cmd(cmd) do
     case Bridge.send_command(cmd) do
       {:ok, _seq} = ok ->
@@ -407,6 +439,7 @@ defmodule HerzSchwarm.EffectEngine do
 
   defp snapshot(state) do
     %{
+      auto_rotate: state.auto_rotate,
       send_failed: state.send_failed == true,
       active_mode: state.active_mode,
       active_id: state.active_id,

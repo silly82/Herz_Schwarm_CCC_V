@@ -57,7 +57,8 @@ defmodule HerzSchwarm.PeerTracker do
   def identify(mac) when is_binary(mac) do
     mac = String.upcase(mac)
 
-    if Regex.match?(~r/\A[0-9A-F]{2}(:[0-9A-F]{2}){5}\z/, mac) do
+    if mac not in ["03:48:45:52:5A:00", "03:48:45:52:5A:01"] and
+         Regex.match?(~r/\A[0-9A-F]{2}(:[0-9A-F]{2}){5}\z/, mac) do
       # Fehler (z. B. Bridge getrennt) werden durchgereicht, damit die UI sie anzeigen kann.
       with {:ok, _seq} <- Bridge.send_command(%{cmd: "identify", mac: mac}) do
         Metrics.increment(:identifies)

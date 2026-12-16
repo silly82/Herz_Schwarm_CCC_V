@@ -55,8 +55,8 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   12
-#define FW_VERSION_PATCH   1  // 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_VERSION_MINOR   13
+#define FW_VERSION_PATCH   0  // 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     1  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
@@ -108,11 +108,11 @@ static const char *volatile fwMarkerPtr = FW_MARKER;
 #define IMU_SHAKE_HITS       3
 #define IMU_SHAKE_WINDOW_MS  600
 #define IMU_FLUTTER_MS       1500
-// Herz immer aufrecht: dreht das Herz in 90°-Schritten nach der Schwerkraft. Standard AUS,
-// weil die Lage des Sensors zur LED-Matrix erst einmal am Gerät bestimmt werden muss
-// (README: „Bewegungssensor“). Danach IMU_ROTATION_OFFSET/IMU_MIRROR setzen und einschalten.
+// Herz immer aufrecht: dreht das Herz in 90°-Schritten nach der Schwerkraft. Standard EIN,
+// in allen vier Lagen getestet
+// (README: „Bewegungssensor“). Andere Montage ggf. kalibrieren.
 #ifndef IMU_AUTO_ROTATE
-#define IMU_AUTO_ROTATE      0
+#define IMU_AUTO_ROTATE      1
 #endif
 #ifndef IMU_ROTATION_OFFSET
 #define IMU_ROTATION_OFFSET  0    // 0…3: Drehung, die in der Trage-Lage „aufrecht“ ergibt
@@ -715,6 +715,10 @@ static inline bool isPrimeFast(uint8_t n) {
     return (n < 27) ? primeLUT[n] : false;
 }
 
+#if ENABLE_IMU && IMU_AUTO_ROTATE
+static uint32_t rotationOffUntil = 0;  // guarded by stateMux
+#endif
+
 void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingData, int len) {
     if (len < (int)SYNC_PACKET_LEGACY_LEN) return;
     if (*(const uint32_t *)incomingData != MAGIC_ID) return;
@@ -733,6 +737,18 @@ void OnDataRecv(const esp_now_recv_info_t *recv_info, const uint8_t *incomingDat
     // Stationen (Basisstation/Bridge, FW-Major 0) sind keine Badges: nicht als Peer zählen,
     // sonst verschiebt jeder Effekt (und ein laufender Beat dauerhaft) Primzahl/Singularität um eins.
     const bool fromStation = hasVer && rx.ver_major == 0;
+#if ENABLE_IMU && IMU_AUTO_ROTATE
+    // Reserved multicast targets in the existing Identify frame, Bridge 0.7 compatible.
+    if (fromStation && rx.mode == SYNC_MODE_IDENTIFY && len == (int)IDENTIFY_PACKET_LEN) {
+        const uint8_t *target = incomingData + sizeof(SyncPacket);
+        static constexpr uint8_t prefix[] = {0x03, 0x48, 0x45, 0x52, 0x5A};
+        if (!memcmp(target, prefix, sizeof(prefix)) && target[5] <= 1) {
+            rotationOffUntil = target[5] ? 0 : now + 45000U;
+            portEXIT_CRITICAL(&stateMux);
+            return;
+        }
+    }
+#endif
     if (!fromStation) {
         // Das Signal wird je Peer geführt; loop() nimmt daraus das stärkste (nächstes Badge).
         neighbors.observe(now, recv_info->src_addr, currentRSSI, hasVer, rx.ver_major, rx.ver_minor, rx.ver_rel,
@@ -970,6 +986,13 @@ static void imuInit() {
 static void imuPoll(uint32_t now) {
     static uint32_t lastRead = 0;
     if (imuFlutter && (int32_t)(now - imuFlutterUntil) >= 0) imuFlutter = false;
+#if IMU_AUTO_ROTATE
+    portENTER_CRITICAL(&stateMux);
+    if (rotationOffUntil && (int32_t)(millis() - rotationOffUntil) >= 0) rotationOffUntil = 0;
+    const bool rotate = !rotationOffUntil;
+    portEXIT_CRITICAL(&stateMux);
+    if (!rotate) heartRot = 0;
+#endif
     if (!imuOk || now - lastRead < IMU_READ_INTERVAL_MS) return;
     lastRead = now;
 
@@ -988,7 +1011,7 @@ static void imuPoll(uint32_t now) {
 #if IMU_AUTO_ROTATE
     static int8_t pending = -1;
     static uint32_t pendingSince = 0;
-    if (cand < 0) {
+    if (!rotate || cand < 0) {
         pending = -1;  // flach oder schräg: Lage behalten
     } else {
         const uint8_t rot = (uint8_t)(((IMU_MIRROR ? 4 - cand : cand) + IMU_ROTATION_OFFSET) & 3);

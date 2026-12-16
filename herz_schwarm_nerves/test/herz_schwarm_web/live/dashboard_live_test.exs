@@ -30,6 +30,13 @@ defmodule HerzSchwarmWeb.DashboardLiveTest do
     assert reset.assigns.tap_page == 1
   end
 
+  test "dashboard exposes the heart orientation switch" do
+    html = dashboard_html()
+    assert html =~ ~s(id="heart-rotation")
+    assert html =~ ~s(role="switch")
+    assert html =~ ~s(phx-click="rotation")
+  end
+
   defp dashboard_html do
     build_conn() |> get("/") |> html_response(200)
   end
