@@ -90,6 +90,23 @@ int main() {
     assert(peers.snapshot(4050, strongest) == 1);
     assert(peers.snapshot(4051, strongest) == 0 && strongest == -95);
 
+    // Nach dem Leeren neu aufbauen. Eine Lücke darf keinen späteren
+    // Treffer verdecken, auch wenn der letzte Platz inzwischen abläuft.
+    for (unsigned i = 0; i < 3; ++i) {
+        mac[5] = i;
+        assert(peers.observe(5000, mac, -70, false, 0, 0, 0, 0));
+    }
+    mac[5] = 1;
+    assert(peers.observe(6000, mac, -70, false, 0, 0, 0, 0));
+    assert(peers.snapshot(9001, strongest) == 1);
+    assert(peers.observe(9010, mac, -70, false, 0, 0, 0, 0));
+    assert(peers.snapshot(9010, strongest) == 1);
+    for (unsigned i = 2; i <= BadgeNeighbors::capacity; ++i) {
+        mac[5] = i;
+        assert(peers.observe(9020, mac, -80, false, 0, 0, 0, 0));
+    }
+    assert(peers.snapshot(9020, strongest) == BadgeNeighbors::capacity && strongest == -70);
+
     // Über eine Minute nach dem Hochlauf, alle Geräte kennen ihre lokale Dichte.
     // Gemessen werden Sendetermine, nicht Empfang oder Kollisionen.
     const unsigned sizes[] = {2, 12, 17, 25, 32, 50, 100, 250, 500, 1000};

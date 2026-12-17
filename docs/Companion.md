@@ -4,7 +4,7 @@
 
 ## Aktueller Prototyp
 
-Nur auf dem Branch `feature/companion-ble`. BLE ist eine Build-Option und im normalen Sketch ausgeschaltet. Vor dem Gerätetest erst die Firmware 1.15.0 prüfen. Der Testclient läuft auf dem Rechner. Die Apps für Mobiltelefone und Uhren sind weitere Schritte.
+Auf dem Branch `feature/companion-ble` gibt es eine Windows-Oberfläche und eine CLI. Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Die Apps für Mobiltelefone und Uhren sind weitere Schritte.
 
 ### Build für ein einzelnes Testgerät
 
@@ -12,23 +12,51 @@ Aus dem Sketch-Verzeichnis mit ESP32-Arduino 3.3.12, FastLED 3.10.9 und der Zusa
 
 ```powershell
 arduino-cli lib install NimBLE-Arduino@2.5.2
-arduino-cli compile --fqbn esp32:esp32:esp32s3 --build-property 'compiler.cpp.extra_flags=-DENABLE_COMPANION=1' --build-path "$env:TEMP/Herz-Companion" .
+python scripts/build_companion.py --build-path "$env:TEMP/herz-badge-ble"
 ```
+
+Das Buildskript setzt `MYNEWT_VAL_BLE_STORE_CONFIG_PERSIST=0` für C und C++. Die installierte Bibliothek bleibt unverändert. Bei einer lokalen Bibliothekskopie kann `--library` auf den Ordner mit `library.properties` zeigen. Kopplungsschlüssel liegen auf dem Badge nur im RAM. Windows kann einen Eintrag für die zufällige Adresse behalten.
 
 Mit einer privaten ota_secret.h entsteht ein vertraulicher OTA-Build. Nie diese Datei, den Build-Ordner oder das private Binary auf GitHub hochladen. Ohne die Datei bleibt das Badge nur per USB aktualisierbar. Der normale Build ohne Compiler-Flag benötigt keine NimBLE-Bibliothek. Das ESP-NOW-Protokoll, seine Modusnummern und die OTA-Partitionen bleiben gleich.
 
-### Testclient
+### Windows-App
 
-Python 3.10 oder neuer. Die erste Zeile testet den Encoder ohne Funk, die letzte startet die interaktive Sitzung. Die virtuelle Umgebung liegt außerhalb des Git-Ordners.
+`Herz-Companion.exe` läuft ohne separate Python-Installation. Der lokale Testbuild ist nicht signiert. Windows-Bluetooth einschalten, am Badge BOOT drei Sekunden halten und loslassen. Bei zwei blauen LEDs auf **Verbinden** klicken. Die App sucht bis zu dreimal je fünf Sekunden. Bei mehreren Badges mit offenem Fenster bricht sie ab. Das blaue Muster mit dem Badge vergleichen und nur bei Übereinstimmung BOOT kurz drücken.
+
+Die Restzeit ist eine Schätzung ab der Bestätigung. Nach jedem bestätigten Schreibbefehl beginnt sie erneut bei zwei Minuten. Statusabfragen verlängern die Sitzung nicht. Nach dem Trennen ist wegen der wechselnden BLE-Adresse ein neues Kopplungsfenster samt Bestätigung nötig. Die App verbindet sich nicht unbeaufsichtigt mit einem anderen Badge.
+
+Die fünf Farbfelder senden direkt einen Farbwert. Über die Schaltfläche daneben lässt sich ein eigener Farbton wählen. Beim Helligkeitslimit erst den Regler einstellen und dann **Übernehmen** drücken. **Wirksam** berücksichtigt auch die Obergrenze des Controllers. **Zurücksetzen** löscht die persönlichen Einstellungen im RAM des Badges.
+
+#### Eigenständige EXE bauen
+
+Auf Windows x64 mit Python 3.10 und Tkinter aus dem Projektordner. Der Build verwendet das eingecheckte Pixelherz als Programm- und Fenstericon.
+
+```powershell
+python -m venv "$env:TEMP/herz-client"
+$python = "$env:TEMP/herz-client/Scripts/python.exe"
+& $python -m pip install bleak==3.1.0 pyinstaller==6.22.3
+& $python -B scripts/package_companion.py --out "$env:TEMP/herz-windows"
+$exe = "$env:TEMP/herz-windows/Herz-Companion.exe"
+$scan = Start-Process -FilePath $exe -ArgumentList '--scan-test' -WindowStyle Hidden -Wait -PassThru
+if ($scan.ExitCode -ne 0) { throw "BLE-Scan fehlgeschlagen" }
+```
+
+Der Scan prüft die verpackte Bluetooth-Anbindung ohne eine Verbindung aufzubauen. Der Exitcode 0 bestätigt einen abgeschlossenen Scan, auch wenn kein Badge sichtbar ist. Die EXE enthält weder Firmware noch OTA-Zugangsdaten.
+
+### Windows-App und CLI aus dem Quellcode
+
+Python 3.10 oder neuer. Die erste Zeile testet den Encoder ohne Funk, die letzte startet die grafische Oberfläche mit Tkinter. Die virtuelle Umgebung liegt außerhalb des Git-Ordners.
 
 ```powershell
 python -X utf8 -B scripts/companion.py --self-test
 python -m venv "$env:TEMP/herz-client"
 & "$env:TEMP/herz-client/Scripts/python.exe" -m pip install bleak==3.1.0
-& "$env:TEMP/herz-client/Scripts/python.exe" -X utf8 scripts/companion.py
+& "$env:TEMP/herz-client/Scripts/python.exe" -X utf8 scripts/companion_gui.py
 ```
 
-Am laufenden Testbadge **BOOT mindestens drei Sekunden halten und loslassen**, erst dann den Client starten. Zwei blaue Eckpunkte markieren das Verbindungsfenster. Bei mehreren Treffern bricht der Client ab. Der 4×4-Code besteht am Badge aus 2×2-LED-Blöcken. Erst bei gleichem Muster BOOT kurz drücken. Bei einer Abweichung abbrechen. Vom Öffnen bis zur Bestätigung stehen 60 Sekunden zur Verfügung.
+Für die CLI stattdessen `scripts/companion.py` starten. Immer nur einen Client verwenden. In der App nach dem Öffnen des BLE-Fensters auf **Verbinden** klicken. **Status lesen** lädt die aktuellen Werte. Die App zeigt eine Farbvorschau, kein Livebild der Animation.
+
+Am laufenden Testbadge **BOOT mindestens drei Sekunden halten und loslassen**, erst dann die Verbindung starten. Zwei blaue Eckpunkte markieren das Verbindungsfenster. Bei mehreren Treffern bricht der Client ab. Der 4×4-Code besteht am Badge aus 2×2-LED-Blöcken. Erst bei gleichem Muster BOOT kurz drücken. Bei einer Abweichung abbrechen. Vom Öffnen bis zur Bestätigung stehen 60 Sekunden zur Verfügung.
 
 | Eingabe | Wirkung |
 |---|---|
@@ -42,7 +70,7 @@ Am laufenden Testbadge **BOOT mindestens drei Sekunden halten und loslassen**, e
 
 Während der Bestätigung zählen kurze Tastendrücke nicht als Tap. In einer bestätigten Sitzung bleiben Tap und Morse möglich. Ein erneuter langer Druck schließt BLE. Nach zwei Minuten ohne erfolgreiche Änderung oder Finden-Befehl endet die Sitzung ebenfalls. Reines Lesen verlängert die Frist nicht. Eine aktive Sitzung wird vor dem WLAN-Update beendet.
 
-**Grenzen:** Verschlüsselung über BLE Just Works ohne dauerhaftes Bonding. Die Musterprüfung mit physischer Bestätigung ist eine Bedienhürde und bietet keinen kryptografischen Schutz gegen aktive Vermittler. Keine BLE-Funktion für Zugangsdaten, Fern-Updates oder globale Schwarmbefehle. Das Badge verwendet bei jedem Öffnen eine neue zufällige BLE-Adresse. Die ESP-NOW-Adresse bleibt unverändert.
+**Grenzen:** Verschlüsselung über BLE Just Works mit temporärem Bonding auf dem Badge. Die Musterprüfung mit physischer Bestätigung ist eine Bedienhürde und bietet keinen kryptografischen Schutz gegen aktive Vermittler. Keine BLE-Funktion für Zugangsdaten, Fern-Updates oder globale Schwarmbefehle. Das Badge verwendet bei jedem Öffnen eine neue zufällige BLE-Adresse. Die ESP-NOW-Adresse bleibt unverändert.
 
 ### GATT-Referenz für die weiteren Clients
 
@@ -137,16 +165,17 @@ Für ältere Geräte kann der Companion das vorhandene Pi-Dashboard im lokalen N
 
 ### Lokaler Prüfstand vom 17.12.2026
 
-- ESP32-S3, bestehende OTA-Partition mit 1.310.720 Byte. Privater OTA-Build mit BLE belegt 1.190.223 Byte Programmspeicher. Das erzeugte Image ist 1.190.368 Byte groß. Alle fünf GATT-UUIDs wurden im Image gefunden.
+- ESP32-S3, bestehende OTA-Partition mit 1.310.720 Byte. Der private OTA-Build mit BLE und RAM-Bonding belegt 1.186.423 Byte Programmspeicher. Das Image ist 1.186.576 Byte groß. Alle fünf GATT-UUIDs wurden im Image gefunden.
 - Öffentlicher USB-Build ohne BLE und ohne WLAN-Zugangsdaten belegt 924.063 Byte Programmspeicher. Keine Companion-UUID im Image.
-- Acht C++-Programme erfolgreich ausgeführt. Zusätzlich bestanden der Python-Selbsttest, drei simulierte Verbindungsfälle und der Abgleich von sechs Befehlen zwischen Client und Firmware.
-- Noch offen sind tatsächliche Kopplung, Bedienung am Badge, RAM unter Funklast, Stromaufnahme, Koexistenz und OTA am Gerät. Kein stabiler Release.
+- Acht C++-Programme erfolgreich ausgeführt. Zusätzlich bestanden der Python-Selbsttest, die simulierten Verbindungsfälle und der Abgleich von sechs Befehlen zwischen Client und Firmware.
+- Windows-Kopplung, sechs Befehle und erneute Verbindung wurden am Testbadge mit USB-Musterabgleich geprüft. Der GUI-Test prüfte die 64 Musterfelder gegen den USB-Code, die Befehlsbestätigungen, das Lesen des Status und das Trennen. Danach wurde die Firmware ohne die temporäre USB-Teststeuerung geflasht und verifiziert. Offen bleiben der visuelle Vergleich, Stromaufnahme, Koexistenz im realen Schwarm und OTA mit BLE. Kein stabiler Release.
 
 Die Offline-Tests lassen sich mit Python und einem C++17-Compiler aus dem Projektordner wiederholen.
 
 ```sh
 python3 -B scripts/companion.py --self-test
 python3 -B tests/test_companion_client.py
+python3 -B tests/test_companion_gui.py  # Mit grafischer Sitzung und Tkinter
 python3 -B tests/companion_interop.py
 g++ -std=c++17 tests/companion.cpp -o /tmp/herz-companion-test && /tmp/herz-companion-test
 ```

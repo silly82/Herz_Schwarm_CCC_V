@@ -24,7 +24,8 @@ struct Callbacks : NimBLEServerCallbacks, NimBLECharacteristicCallbacks {
             link.phase = Connecting;
         }
         portEXIT_CRITICAL(&mux);
-        if (!accept || !NimBLEDevice::startSecurity(id)) s->disconnect(id);
+        // Windows initiates pairing before GATT discovery.
+        if (!accept) s->disconnect(id);
     }
     void onAuthenticationComplete(NimBLEConnInfo &ci) override {
         const uint16_t code = 0x8001 | (esp_random() & 0x7ffe);
@@ -80,7 +81,12 @@ static bool start() {
     addr[5] |= 0xc0;
     if (!NimBLEDevice::setOwnAddr(addr) || !NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM))
         return false;
-    NimBLEDevice::setSecurityAuth(false, false, true);
+#if !defined(MYNEWT_VAL_BLE_STORE_CONFIG_PERSIST) || MYNEWT_VAL_BLE_STORE_CONFIG_PERSIST
+#error Use scripts/build_companion.py for RAM-only pairing
+#endif
+    NimBLEDevice::setSecurityAuth(true, false, true);
+    NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
+    NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
     server = NimBLEDevice::createServer();
     if (!server) return false;

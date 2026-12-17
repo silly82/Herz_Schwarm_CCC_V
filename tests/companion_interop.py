@@ -1,5 +1,6 @@
 """Run the real Python encoder against the portable firmware decoder (no BLE)."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ def main():
     for uuid in (c.SERVICE, c.INFO, c.SESSION, c.CONTROL, c.STATE):
         assert uuid in header
     with tempfile.TemporaryDirectory() as tmp:
-        exe = Path(tmp) / "check"
+        exe = Path(tmp) / ("check.exe" if sys.platform == "win32" else "check")
         code = """
 #include "CompanionProtocol.h"
 #include <cassert>
@@ -39,7 +40,7 @@ int main() {
     assert({check});
 """
         code += "}\n"
-        subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-x", "c++", "-", "-o", str(exe)],
+        subprocess.run([shutil.which("g++") or "clang++", "-std=c++17", "-I", str(ROOT), "-x", "c++", "-", "-o", str(exe)],
                        input=code, text=True, check=True)
         subprocess.run([str(exe)], check=True)
     print("BLE UUIDs and six client commands OK")

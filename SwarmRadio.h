@@ -18,11 +18,18 @@ public:
     static constexpr uint32_t timeoutMs = 4000;
     PeerTracker entries[capacity]{};
 
+private:
+    // Hinter dem letzten belegten Platz ist der Rest garantiert frei.
+    unsigned endIndex = 0;
+
+public:
+
     // Aufruf im bestehenden stateMux, kein Heap im ESP-NOW-Callback.
     bool observe(uint32_t now, const uint8_t *mac, float rssi, bool hasVersion,
                  uint8_t major, uint8_t minor, uint8_t patch, uint8_t debug) {
         PeerTracker *slot = nullptr, *weakest = nullptr;
-        for (auto &p : entries) {
+        for (unsigned i = 0; i < endIndex; ++i) {
+            auto &p = entries[i];
             if (!p.used || now - p.lastSeen > timeoutMs) {
                 if (!slot) slot = &p;
             } else if (memcmp(p.mac, mac, 6) == 0) {
@@ -32,6 +39,7 @@ public:
                 weakest = &p;
             }
         }
+        if (!slot && endIndex < capacity) slot = &entries[endIndex++];
         if (!slot) {
             // 3 dB Abstand vermeidet ständigen Wechsel bei ähnlicher Signalstärke.
             if (!weakest || rssi < weakest->rssi + 3.0f) return false;
@@ -63,7 +71,8 @@ public:
     unsigned snapshot(uint32_t now, float &strongest) {
         strongest = -95.0f;
         unsigned count = 0;
-        for (auto &p : entries) {
+        for (unsigned i = 0; i < endIndex; ++i) {
+            auto &p = entries[i];
             if (!p.used) continue;
             if (now - p.lastSeen > timeoutMs) {
                 p.used = false;
@@ -72,6 +81,7 @@ public:
             ++count;
             if (p.rssi > strongest) strongest = p.rssi;
         }
+        while (endIndex && !entries[endIndex - 1].used) --endIndex;
         return count;
     }
 };

@@ -39,15 +39,53 @@ class SimulatedBadge:
         self.state = bytes([data[1], 0, data[3], min(50, data[3]), 0, 1, 0, 0, 0, 0, 0])
 
 
+class GattError(Exception):
+    code = 5
+
+
 class SessionTest(TestCase):
     def exercise(self, badge, devices):
+        def connect(device, **kwargs):
+            if sys.platform == "win32":
+                self.assertTrue(kwargs["pair"])
+                self.assertEqual(kwargs["winrt"]["address_type"], "random")
+            return badge
+
         fake = SimpleNamespace(BleakScanner=SimpleNamespace(discover=AsyncMock(return_value=devices)),
-                               BleakClient=lambda *_args, **_kwargs: badge)
-        with patch.dict(sys.modules, bleak=fake), patch("builtins.print") as printed, \
+                               BleakClient=connect)
+        with patch.dict(sys.modules, {"bleak": fake, "bleak.exc": SimpleNamespace(BleakGATTProtocolError=GattError)}), patch("builtins.print") as printed, \
                 patch("builtins.input", side_effect=["limit 30", "status", "ende"]), \
                 patch("asyncio.sleep", new=AsyncMock()):
             asyncio.run(client.run())
             return str(printed.call_args_list)
+
+    def test_failure_message(self):
+        self.assertIn("Zeitlimit", client.failure(TimeoutError()))
+        self.assertIn("ValueError", client.failure(ValueError()))
+        self.assertIn("FAILED", client.failure(RuntimeError("FAILED")))
+
+    def test_windows_pairing(self):
+        for failures in (1, 3, 7):
+            badge = SimulatedBadge()
+            badge.pair = AsyncMock()
+            original = badge.read_gatt_char
+            errors = [GattError() for _ in range(failures)]
+
+            async def delayed(uuid, use_cached):
+                if uuid == client.SESSION and errors:
+                    raise errors.pop()
+                return await original(uuid, use_cached)
+
+            badge.read_gatt_char = delayed
+            with patch.object(sys, "platform", "win32"):
+                if failures == 7:
+                    with self.assertRaisesRegex(RuntimeError, "Verschlüsselung"):
+                        self.exercise(badge, [object()])
+                    self.assertFalse(badge.writes)
+                else:
+                    self.exercise(badge, [object()])
+                    self.assertEqual(len(badge.writes), 1)
+            badge.pair.assert_not_awaited()
 
     def test_confirm_and_apply(self):
         badge = SimulatedBadge()

@@ -2,6 +2,7 @@
 import asyncio
 import argparse
 import secrets
+import sys
 import time
 
 
@@ -47,29 +48,85 @@ def describe(data):
             f"Controller-Timeout {'ja' if data[10] else 'nein'}")
 
 
-async def run():
+async def read_session(client, read):
+    # INFO is public. Windows may still be finishing encryption on the first protected read.
+    from bleak.exc import BleakGATTProtocolError
+    for attempt in range(7):
+        try:
+            return await read(SESSION)
+        except BleakGATTProtocolError as exc:
+            if exc.code not in (0x05, 0x0F) or not client.is_connected:
+                raise
+            if attempt == 6:
+                raise RuntimeError("BLE-Verschlüsselung fehlt. BOOT 3 s halten und neu verbinden.") from exc
+            await asyncio.sleep(0.4)
+
+
+def failure(exc):
+    detail = str(exc).strip()
+    if isinstance(exc, TimeoutError):
+        detail = detail or "Zeitlimit erreicht"
+    elif not detail:
+        detail = repr(exc)
+    return f"Companion beendet ({type(exc).__name__}) – {detail}"
+
+
+async def run(events=None, next_command=None):
+    def message(text):
+        if events:
+            events("message", text)
+        else:
+            print(text)
+
+    def report(data, result=None):
+        text = describe(data)
+        if events:
+            events("state", (data, result))
+        else:
+            print(text if result is None else f"{result} {text}")
+
     from bleak import BleakClient, BleakScanner
-    print("BOOT 3 s halten und loslassen. Suche ein Herz …")
-    devices = await BleakScanner.discover(timeout=5, service_uuids=[SERVICE])
+    message("BOOT 3 s halten und loslassen. Suche ein Herz …")
+    for attempt in range(3 if events else 1):
+        devices = await BleakScanner.discover(timeout=5, service_uuids=[SERVICE])
+        if devices:
+            break
+        if events and attempt < 2:
+            message("Noch kein Badge gefunden. BOOT 3 Sekunden halten und loslassen. Suche läuft …")
+    if not devices and events:
+        raise RuntimeError("Kein Badge gefunden. BLE am Badge öffnen und erneut verbinden.")
     if len(devices) != 1:
         raise RuntimeError(f"{len(devices)} Herzen gefunden. Bitte nur ein Verbindungsfenster öffnen.")
-    async with BleakClient(devices[0], timeout=25) as client:
+    options = {}
+    if sys.platform == "win32":
+        # Start pairing before GATT discovery. The badge rotates its static random address.
+        options = {"pair": True, "winrt": {"address_type": "random"}}
+        message("Windows koppelt vor dem Lesen der GATT-Dienste …")
+    async with BleakClient(devices[0], timeout=40, **options) as client:
+        message("GATT verbunden. Lese Firmware …")
         async def read(char):
             return bytes(await client.read_gatt_char(char, use_cached=False))
 
         info = await read(INFO)
         if len(info) != 5 or info[0] != 1 or info[4] & 31 != 31:
             raise RuntimeError("Nicht unterstütztes Companion-Profil")
-        print("Firmware", ".".join(map(str, info[1:4])))
+        version = ".".join(map(str, info[1:4]))
+        if events:
+            events("version", version)
+        else:
+            print("Firmware", version)
         shown = None
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            status = await read(SESSION)
+            status = await read_session(client, read) if shown is None else await read(SESSION)
             if len(status) == 3:
                 code = int.from_bytes(status[1:], "little")
                 if status[0] == 3 and shown != code:
-                    print(pattern(code))
-                    print("Nur bei gleichem Muster BOOT kurz drücken. Sonst mit Strg+C abbrechen.")
+                    if events:
+                        events("pattern", code)
+                    else:
+                        print(pattern(code))
+                        print("Nur bei gleichem Muster BOOT kurz drücken. Sonst mit Strg+C abbrechen.")
                     shown = code
                 if status[0] == 4:
                     if shown != code:
@@ -79,14 +136,20 @@ async def run():
         else:
             raise RuntimeError("Keine Bestätigung")
         seq = secrets.randbelow(255) + 1
-        print("Befehle: status, limit 30, farbe FF3388, auto, fest, finden, reset, ende")
-        print(describe(await read(STATE)))
+        if not events:
+            print("Befehle: status, limit 30, farbe FF3388, auto, fest, finden, reset, ende")
+        report(await read(STATE))
         while client.is_connected:
-            line = (await asyncio.to_thread(input, "Herz > ")).strip().lower()
+            if next_command:
+                line = await next_command()
+                if line is None:
+                    continue
+            else:
+                line = (await asyncio.to_thread(input, "Herz > ")).strip().lower()
             if line == "ende":
                 return
             if line == "status":
-                print(describe(await read(STATE)))
+                report(await read(STATE))
                 continue
             try:
                 request = packet(line, seq)
@@ -98,11 +161,13 @@ async def run():
                 await asyncio.sleep(0.06)
                 result = await read(STATE)
                 if len(result) == 11 and result[0] == seq:
-                    print(ERRORS[result[1]] if result[1] < len(ERRORS) else "Fehler", describe(result))
+                    report(result, ERRORS[result[1]] if result[1] < len(ERRORS) else "Fehler")
                     break
             else:
                 raise RuntimeError("Keine Anwendungsbestätigung")
             seq = seq % 255 + 1
+            if events:
+                await asyncio.sleep(0.22)
 
 
 if __name__ == "__main__":
@@ -128,4 +193,4 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             pass
         except Exception as exc:
-            raise SystemExit(f"Companion beendet: {exc}") from exc
+            raise SystemExit(failure(exc)) from exc

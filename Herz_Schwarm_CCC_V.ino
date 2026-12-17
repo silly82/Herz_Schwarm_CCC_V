@@ -29,6 +29,13 @@
 #endif
 #if ENABLE_IMU
 #include <Wire.h>
+#ifndef IMU_ASYNC
+#define IMU_ASYNC (!CONFIG_FREERTOS_UNICORE && portNUM_PROCESSORS > 1)
+#endif
+#if IMU_ASYNC
+#include <freertos/queue.h>
+static TaskHandle_t imuWorker = nullptr;
+#endif
 #endif
 
 // Serial-Ausgaben blockieren und können die Animation ruckeln lassen — Standard: aus.
@@ -237,7 +244,7 @@ uint8_t uniquePeerCount = 0;
 
 // --- VARIABLEN ---
 // stateMux schützt alles, was OnDataRecv (WiFi-Task, Core 0) schreibt und loop()
-// (Core 1) liest: neighbors, smoothRSSI, heartBeatState/beatCatchup, fx[], wave*,
+// (Core 1) liest: neighbors, heartBeatState/beatCatchup, fx[], wave*,
 // ambient*. loop() kopiert einmal pro Frame unter der Sperre und rendert ohne.
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t brightnessPercent = 50;  // protected by stateMux, retained until restart
@@ -699,6 +706,13 @@ static void otaPoll(uint32_t now) {
 #if ENABLE_COMPANION
             Companion::stop();
 #endif
+#if ENABLE_IMU && IMU_ASYNC
+            // otaRun startet das Badge auch im Fehlerfall neu.
+            if (imuWorker) {
+                xTaskNotifyGive(imuWorker);
+                imuWorker = nullptr;
+            }
+#endif
             otaRun();
         } else {
             // Einmal nachholen, dann den Auftrag für neue Auslöser freigeben.
@@ -1024,6 +1038,30 @@ static bool imuReadAccel(float *x, float *y, float *z) {
     return true;
 }
 
+#if IMU_ASYNC
+// Nur der Leser greift nach der Initialisierung auf Wire zu.
+// Die Queue behält bei langsamen Frames ausschließlich die jüngste Probe.
+struct ImuSample {
+    float x, y, z;
+    uint8_t errors;
+};
+static QueueHandle_t imuSamples = nullptr;
+
+static void imuReader(void *) {
+    ImuSample sample{};
+    for (;;) {
+        if (imuReadAccel(&sample.x, &sample.y, &sample.z)) sample.errors = 0;
+        else ++sample.errors;
+        xQueueOverwrite(imuSamples, &sample);
+        // Bei Sensorausfall bis zum Stoppsignal schlafen. Keine Aufholschleife.
+        TickType_t wait = sample.errors >= 10 ? portMAX_DELAY : pdMS_TO_TICKS(IMU_READ_INTERVAL_MS);
+        if (ulTaskNotifyTake(pdTRUE, wait)) break;
+    }
+    vQueueDelete(imuSamples);
+    vTaskDelete(nullptr);
+}
+#endif
+
 static void imuInit() {
     Wire.begin(IMU_SDA_PIN, IMU_SCL_PIN, 100000);  // 100 kHz: das Board hat keine I²C-Pull-ups
     Wire.setTimeOut(20);
@@ -1044,6 +1082,17 @@ static void imuInit() {
         if (!imuOk) delay(10);
     }
     imuLastMotion = millis();
+#if IMU_ASYNC
+    if (imuOk) {
+        imuSamples = xQueueCreate(1, sizeof(ImuSample));
+        if (imuSamples && xTaskCreatePinnedToCore(imuReader, "imu", 3072, nullptr, 1,
+                                                 &imuWorker, 1 - xPortGetCoreID()) != pdPASS) {
+            vQueueDelete(imuSamples);
+            imuSamples = nullptr;
+            imuWorker = nullptr;
+        }
+    }
+#endif
 #if ENABLE_SERIAL_DEBUG
     Serial.printf("[IMU] QMI8658 gefunden, %s\n", imuOk ? "aktiv" : "Werte unplausibel -> aus");
 #endif
@@ -1062,15 +1111,31 @@ static void imuPoll(uint32_t now) {
     portEXIT_CRITICAL(&stateMux);
     if (!rotate) heartRot = 0;
 #endif
-    if (!imuOk || now - lastRead < IMU_READ_INTERVAL_MS) return;
-    lastRead = now;
-
+    if (!imuOk) return;
     float x, y, z;
-    if (!imuReadAccel(&x, &y, &z)) {
-        if (++imuErrors >= 10) imuOk = false;  // Sensor antwortet nicht mehr: aufgeben
-        return;
+#if IMU_ASYNC
+    if (imuWorker) {
+        ImuSample sample;
+        if (xQueueReceive(imuSamples, &sample, 0) != pdTRUE) return;
+        if (sample.errors) {
+            if (sample.errors >= 10) imuOk = false;
+            return;
+        }
+        x = sample.x;
+        y = sample.y;
+        z = sample.z;
+    } else
+#endif
+    {
+        // Einkernbetrieb oder zu wenig Heap für den Leser.
+        if (now - lastRead < IMU_READ_INTERVAL_MS) return;
+        lastRead = now;
+        if (!imuReadAccel(&x, &y, &z)) {
+            if (++imuErrors >= 10) imuOk = false;
+            return;
+        }
+        imuErrors = 0;
     }
-    imuErrors = 0;
 
     // --- Lage: welche Kante zeigt nach unten? (nur wenn genug Schwerkraft in der Matrix-Ebene liegt)
     const float ax = fabsf(x), ay = fabsf(y);
@@ -1297,19 +1362,9 @@ void loop() {
     float nearRSSI;
     uniquePeerCount = neighbors.snapshot(now, nearRSSI);
 
-    // 3. NÄHE: weich dem nächsten Badge folgen (nicht dem Mittel über alle — in einer Gruppe
-    // ginge die Person direkt neben einem sonst im Durchschnitt unter). Verschwindet der
-    // nächste Peer, sinkt der Wert ebenso weich auf den zweitnächsten bzw. auf -95.
-    smoothRSSI += (nearRSSI - smoothRSSI) * NEAR_SMOOTH;
-    if (smoothRSSI < -95) smoothRSSI = -95;
-    rssiSnapshot = smoothRSSI;
-
-    // 4. RSSI MAPPING (nur Helligkeit) + Takt fortschreiben. Das Tempo hängt nur am Modus des
+    // Takt fortschreiben. Das Tempo hängt nur am Modus des
     // letzten Frames, nicht an der Nähe: wegen der Max-Regel im Schwarm-Takt hätte sonst das
     // am engsten stehende Paar das Tempo aller bestimmt.
-    inputRSSI = constrain(rssiSnapshot, -95, -45);
-    norm = (inputRSSI - (-95)) / 50.0f;
-    power = norm * norm;
     {
         float bpm = modeBpm + 23.4f;
         uint32_t beatStep = (uint32_t)(bpm * (float)(now - lastBeatMs) * (BEAT_UNITS_PER_PULSE / 60000.0f));
@@ -1373,6 +1428,18 @@ void loop() {
     }
 
     portEXIT_CRITICAL(&stateMux);
+
+    // Nur loop() verwendet smoothRSSI: weich dem nächsten Badge folgen (nicht dem Mittel über alle — in einer Gruppe
+    // ginge die Person direkt neben einem sonst im Durchschnitt unter). Verschwindet der
+    // nächste Peer, sinkt der Wert ebenso weich auf den zweitnächsten bzw. auf -95.
+    smoothRSSI += (nearRSSI - smoothRSSI) * NEAR_SMOOTH;
+    if (smoothRSSI < -95) smoothRSSI = -95;
+    rssiSnapshot = smoothRSSI;
+
+    inputRSSI = constrain(rssiSnapshot, -95, -45);
+    norm = (inputRSSI - (-95)) / 50.0f;
+    power = norm * norm;
+
 
     // sendSync nimmt stateMux selbst (nicht verschachteln) — daher erst hier. Es setzt
     // txData.mode, der reguläre Sync-Block unten sendet dadurch im selben Frame direkt danach.
