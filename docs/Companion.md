@@ -1,6 +1,69 @@
 # Herz-Schwarm Companion
 
-Konzept für 1.16.0 · 17.12.2026 · Entwurf, keine Firmwareänderung
+1.16.0 · 17.12.2026 · Lokaler Prototyp und Plattformkonzept
+
+## Aktueller Prototyp
+
+Nur auf dem Branch `feature/companion-ble`. BLE ist eine Build-Option und im normalen Sketch ausgeschaltet. Vor dem Gerätetest erst die Firmware 1.15.0 prüfen. Der Testclient läuft auf dem Rechner. Die Apps für Mobiltelefone und Uhren sind weitere Schritte.
+
+### Build für ein einzelnes Testgerät
+
+Aus dem Sketch-Verzeichnis mit ESP32-Arduino 3.3.12, FastLED 3.10.9 und der Zusatzbibliothek NimBLE-Arduino 2.5.2:
+
+```powershell
+arduino-cli lib install NimBLE-Arduino@2.5.2
+arduino-cli compile --fqbn esp32:esp32:esp32s3 --build-property 'compiler.cpp.extra_flags=-DENABLE_COMPANION=1' --build-path "$env:TEMP/Herz-Companion" .
+```
+
+Mit einer privaten ota_secret.h entsteht ein vertraulicher OTA-Build. Nie diese Datei, den Build-Ordner oder das private Binary auf GitHub hochladen. Ohne die Datei bleibt das Badge nur per USB aktualisierbar. Der normale Build ohne Compiler-Flag benötigt keine NimBLE-Bibliothek. Das ESP-NOW-Protokoll, seine Modusnummern und die OTA-Partitionen bleiben gleich.
+
+### Testclient
+
+Python 3.10 oder neuer. Die erste Zeile testet den Encoder ohne Funk, die letzte startet die interaktive Sitzung. Die virtuelle Umgebung liegt außerhalb des Git-Ordners.
+
+```powershell
+python -X utf8 -B scripts/companion.py --self-test
+python -m venv "$env:TEMP/herz-client"
+& "$env:TEMP/herz-client/Scripts/python.exe" -m pip install bleak==3.1.0
+& "$env:TEMP/herz-client/Scripts/python.exe" -X utf8 scripts/companion.py
+```
+
+Am laufenden Testbadge **BOOT mindestens drei Sekunden halten und loslassen**, erst dann den Client starten. Zwei blaue Eckpunkte markieren das Verbindungsfenster. Bei mehreren Treffern bricht der Client ab. Der 4×4-Code besteht am Badge aus 2×2-LED-Blöcken. Erst bei gleichem Muster BOOT kurz drücken. Bei einer Abweichung abbrechen. Vom Öffnen bis zur Bestätigung stehen 60 Sekunden zur Verfügung.
+
+| Eingabe | Wirkung |
+|---|---|
+| `status` | Stand der Einstellungen und wirksame Obergrenze lesen |
+| `limit 30` | Persönliches Limit auf 30 % setzen |
+| `farbe FF3388` | Grundfarbe des Herzens als RGB |
+| `fest` / `auto` | Ausrichtung wählen, soweit es die Controller-Regeln erlauben |
+| `finden` | Muster für drei Sekunden anzeigen |
+| `reset` | Persönliche Einstellungen im RAM zurücksetzen |
+| `ende` | Verbindung schließen |
+
+Während der Bestätigung zählen kurze Tastendrücke nicht als Tap. In einer bestätigten Sitzung bleiben Tap und Morse möglich. Ein erneuter langer Druck schließt BLE. Nach zwei Minuten ohne erfolgreiche Änderung oder Finden-Befehl endet die Sitzung ebenfalls. Reines Lesen verlängert die Frist nicht. Eine aktive Sitzung wird vor dem WLAN-Update beendet.
+
+**Grenzen:** Verschlüsselung über BLE Just Works ohne dauerhaftes Bonding. Die Musterprüfung mit physischer Bestätigung ist eine Bedienhürde und bietet keinen kryptografischen Schutz gegen aktive Vermittler. Keine BLE-Funktion für Zugangsdaten, Fern-Updates oder globale Schwarmbefehle. Das Badge verwendet bei jedem Öffnen eine neue zufällige BLE-Adresse. Die ESP-NOW-Adresse bleibt unverändert.
+
+### GATT-Referenz für die weiteren Clients
+
+UUIDs nach dem Schema `f46d200N-8196-4d47-a562-014f83b920a1`. N = 0 für den Dienst. Die Werte sind Bytefolgen, alle Zahlen außer dem Muster sind einzelne Bytes. Die Referenz ist [CompanionProtocol.h](../CompanionProtocol.h).
+
+| N | Wert | Format |
+|---|---|---|
+| 1 | Info | Version 1, Firmware Major/Minor/Patch, Funktionsmaske 0x1F |
+| 2 | Session | Phase (1 Werbung, 2 Verbindung, 3 bestätigen, 4 aktiv), Muster als uint16 Little Endian |
+| 3 | Control | Version 1, Sequenz 1–255, Opcode, Nutzdaten |
+| 4 | State | Sequenz, Ergebnis, persönliches Limit, wirksames Limit, fest gewünscht, Automatik wirksam, RGB aktiv, R, G, B, Controller-Timeout eingetreten |
+
+Der Client wartet auf Phase 4 und sendet nur einen Befehl gleichzeitig. Ergebniswerte 0 OK, 1 gesperrt, 2 ungültig, 3 zu schnell, 4 Sequenzkonflikt. Die letzte erfolgreiche Sequenz kann mit identischen Daten erneut gesendet werden. Der Befehl wird dabei nicht wieder ausgeführt. Nach 255 beginnt der Client wieder bei 1.
+
+### Test mit der Hardware
+
+1. Mit dem USB-Testbadge beginnen. Beim Öffnen und Bestätigen den Tap-Zähler beobachten. Das Ablehnen eines falschen Musters und den automatischen Abbruch prüfen.
+2. Am Pi 50 % setzen, dann am Client `limit 30`. Nach mindestens zwei Pi-Signalen muss das Limit weiter 30 % sein. Bei `limit 90` muss das effektive Limit 50 % betragen.
+3. Farbe und Welle testen. Eine persönliche Farbe darf die Welle nicht ersetzen. Den Controller-Timeout auslösen und prüfen, dass die BLE-Sitzung die Frist nicht verlängert.
+4. Sitzung schließen und erneut öffnen. Weniger als 60 Sekunden ohne Bestätigung dürfen keine Schreibrechte geben. Nach einem Neustart sollen die persönlichen Limits zurückgesetzt sein.
+5. Test mit 1.13, 1.14 und 1.15 im gleichen Schwarm. Bildrate, Funkpausen, Temperatur und Stromaufnahme mit und ohne BLE vergleichen. Das WLAN-Update getrennt mit einer späteren Firmwareversion prüfen.
 
 ## Ziel
 
@@ -8,7 +71,7 @@ Ein Besucher kann sein eigenes Herz ohne Internet, Konto oder Raspberry Pi finde
 
 ## Bedienung
 
-1. BOOT am laufenden Badge drei Sekunden halten. Ein blaues Bluetooth-Symbol zeigt das 60-sekündige Verbindungsfenster. Beim Loslassen muss die Firmware diesen Tastendruck vor der bisherigen Morse- und Tap-Logik abfangen. Kein Zusatz-Tap, kein Morse-Strich.
+1. BOOT am laufenden Badge drei Sekunden halten. Ein Paar blauer Eckpunkte zeigt das 60-sekündige Verbindungsfenster. Beim Loslassen muss die Firmware diesen Tastendruck vor der bisherigen Morse- und Tap-Logik abfangen. Kein Zusatz-Tap, kein Morse-Strich.
 2. „Herz verbinden“ zeigt nur Geräte mit der Herz-Service-UUID. Das gewählte Badge zeigt ein kurzes individuelles Pixelmuster, die App dasselbe Muster. Kurzer Tastendruck am Badge bestätigt die wartende Sitzung. Bei falschem Muster abbrechen. Das Muster dient der Zuordnung, nicht als kryptografischer Nachweis.
 3. „Mein Herz“ zeigt Verbindungsstatus, Firmware, persönliche Helligkeit, wirksame Obergrenze und Ausrichtung. „Finden“ zeigt kurz das Muster. „Standard“ löscht die persönlichen Einstellungen.
 4. Nach zwei Minuten Inaktivität oder bei Trennung endet die BLE-Sitzung. Das Badge beendet die Werbung. Einstellungen bleiben zunächst im RAM bis zum Neustart. Der autonome Schwarm läuft weiter.
@@ -25,7 +88,7 @@ Ein Besucher kann sein eigenes Herz ohne Internet, Konto oder Raspberry Pi finde
 
 ## Schnittstelle v1
 
-Das Badge bietet einen eigenen GATT-Service als Peripheral an. Alle Clients verwenden dieselben UUIDs und Testvektoren. UUIDs vor Implementierung einmalig erzeugen und im Repository festhalten. Eine aktive Verbindung. Keine Kopplung über die Funk-MAC als Identität.
+Das Badge bietet einen eigenen GATT-Service als Peripheral an. Alle Clients verwenden dieselben UUIDs und Testvektoren. UUIDs stehen im Abschnitt GATT-Referenz. Eine aktive Verbindung. Keine Kopplung über die Funk-MAC als Identität.
 
 | Charakteristik | Zugriff | Inhalt |
 |---|---|---|
@@ -61,7 +124,7 @@ Der Branch basiert auf dem lokalen Entwicklungsstand 1.15.0 (b327865). Das gemei
 | 1.13.0 | zusätzlich Herzausrichtung | Nein |
 | 1.14.0 | zusätzlich Helligkeitslimit | Nein |
 | 1.15.0 | zusätzlich Controller-Timeout | Nein |
-| Geplanter Companion-Build | bisherige Funktionen beibehalten | Nur bei aktivierter BLE-Funktion |
+| Companion-Testbuild 1.16.0 | bisherige Funktionen beibehalten | Nur bei aktivierter BLE-Funktion |
 
 Für ältere Geräte kann der Companion das vorhandene Pi-Dashboard im lokalen Netz öffnen. Dessen Gruppenbefehle müssen als solche gekennzeichnet bleiben. Eine individuelle Einstellung über BLE erfordert ein Update des jeweiligen Badges. Unbekannte Geräte erhalten keine Schreibbefehle ohne bestätigte Fähigkeiten.
 
@@ -71,3 +134,19 @@ Für ältere Geräte kann der Companion das vorhandene Pi-Dashboard im lokalen N
 - Keine BLE-Daten an SyncPacket anhängen. Bestehende Modusnummern, Versionsfelder und OTA-Pakete beibehalten.
 - Ein neues Badge zusammen mit älteren Geräten betreiben. Effekte starten und stoppen, ältere Geräte finden und die Gruppenbefehle je Version prüfen.
 - Mit und ohne BLE-Verbindung den Verlust des Pi-Signals testen. BLE darf die Controller-Frist nicht verlängern. Ältere Geräte vor 1.15.0 haben keinen automatischen Effektstopp.
+
+### Lokaler Prüfstand vom 17.12.2026
+
+- ESP32-S3, bestehende OTA-Partition mit 1.310.720 Byte. Privater OTA-Build mit BLE belegt 1.190.223 Byte Programmspeicher. Das erzeugte Image ist 1.190.368 Byte groß. Alle fünf GATT-UUIDs wurden im Image gefunden.
+- Öffentlicher USB-Build ohne BLE und ohne WLAN-Zugangsdaten belegt 924.063 Byte Programmspeicher. Keine Companion-UUID im Image.
+- Acht C++-Programme erfolgreich ausgeführt. Zusätzlich bestanden der Python-Selbsttest, drei simulierte Verbindungsfälle und der Abgleich von sechs Befehlen zwischen Client und Firmware.
+- Noch offen sind tatsächliche Kopplung, Bedienung am Badge, RAM unter Funklast, Stromaufnahme, Koexistenz und OTA am Gerät. Kein stabiler Release.
+
+Die Offline-Tests lassen sich mit Python und einem C++17-Compiler aus dem Projektordner wiederholen.
+
+```sh
+python3 -B scripts/companion.py --self-test
+python3 -B tests/test_companion_client.py
+python3 -B tests/companion_interop.py
+g++ -std=c++17 tests/companion.cpp -o /tmp/herz-companion-test && /tmp/herz-companion-test
+```

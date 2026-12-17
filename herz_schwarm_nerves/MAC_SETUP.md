@@ -1,6 +1,6 @@
 # Nerves-Controller: Entwicklung auf macOS und Betrieb auf dem Raspberry Pi
 
-Entwicklungsstand 1.15.0 mit App 0.11.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
+Entwicklungsstand 1.16.0 mit App 0.11.0 und Bridge 0.7.0. Siehe [Release-Matrix](../release.json).
 
 Der Nerves-Controller ist als Nerves-Firmware-Image für **Raspberry Pi 4** angelegt. Dieselbe Code-Basis läuft aber als **normale Elixir/Phoenix-App** — auf dem Mac zum Entwickeln und Testen der Web-UI, auf dem Pi im Betrieb (systemd-Dienst, ohne Nerves-Build, ohne SD-Karten-Image).
 

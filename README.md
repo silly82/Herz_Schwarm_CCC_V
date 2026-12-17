@@ -7,6 +7,8 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
+**Entwicklungsbranch 1.16.0** · [BLE-Companion und Testclient](docs/Companion.md). Bluetooth ist standardmäßig deaktiviert. Der Funkbetrieb mit mehreren Firmwareständen ist noch am Gerät zu prüfen.
+
 ### [USB-Flasher im Browser](https://silly82.github.io/Herz_Schwarm_CCC_V/)
 
 Chrome oder Edge am Computer öffnen, ESP32-S3 über USB verbinden und das passende Gerät wählen.
@@ -486,12 +488,13 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.15.0 (Entwicklung). Letzter stabiler Stand 1.13.0.
+**Aktueller Stand:** 1.16.0 (Companion-Prototyp). Letzter stabiler Stand 1.13.0.
 
 **Versionsverlauf Badge:**
 
 | Version | Änderung |
 |---------|----------|
+| 1.16.0 | Optionaler BLE-Companion mit Einzelsteuerung, Tastendruck und lokalem Testclient. |
 | 1.15.0 | Einstellbarer Controller-Timeout und 50 % Starthelligkeit. |
 | 1.14.0 | Regler für die maximale Helligkeit in der Pi-App 0.10.0. |
 | 1.13.0 | Automatische Herzausrichtung mit Schalter in der Pi-App 0.9.1. USB-Debugausgabe blockiert die Animation nicht mehr. [Praxistest](herz_schwarm_nerves/ops/OTA.md#praxistest-1130). |
@@ -533,7 +536,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 
 | Modul | Datei | Define/Feld | Aktuell |
 |-------|-------|-------------|---------|
-| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.15.0 |
+| Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.16.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.11.0 |

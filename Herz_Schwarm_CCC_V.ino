@@ -55,8 +55,8 @@
  *              Commits seit 1.2.0 (oder seit letztem A.B.C-Wechsel).
  */
 #define FW_VERSION_MAJOR 1
-#define FW_VERSION_MINOR   15
-#define FW_VERSION_PATCH   0  // 1.15.0: Controller-Timeout, 50 % Starthelligkeit. 1.14.0: Helligkeitslimit. 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
+#define FW_VERSION_MINOR   16
+#define FW_VERSION_PATCH   0  // 1.16.0: optionaler BLE-Companion. 1.15.0: Controller-Timeout, 50 % Starthelligkeit. 1.14.0: Helligkeitslimit. 1.13.0: Herzausrichtung per Dashboard. 1.12.1: OTA-Pilottest; 1.10.0: adaptive Senderate; 1.9.0: gemeinsames Funkprotokoll und Build-Kennung; 1.8.1: Tap-Warteschlange und Sicherung vor OTA; 1.8.0: Bewegungssensor — Schütteln lässt das Herz flattern; Herz-immer-aufrecht und Abdunkeln in Ruhe als Optionen; 1.7.0: Funk-Update (OTA über WLAN, Modus 13, nur mit ota_secret.h); 1.6.0: Nähe steuert nur noch die Helligkeit (Tempo fest je Modus) und meint das nächste Badge statt des Mittels; ferngesteuerte Effekte mit fester Helligkeit; Morse-Virus endet nach 3 s; „Alle stoppen“ mit Kennung; 1.5.1: echtes 50-Hz-Frame-Raster + 20-Hz-Sync, Stationen zählen nicht als Peer, Regenbogen-Farbton schwarmsynchron; 1.5.0: Tap-Counter (Modus 11); Effekte laufen endlos bis „Alle stoppen“ (Modus 12), letzter Effekt gewinnt; 1.4.1: Welle läuft endlos (Zyklus 4 s) bis Stopp über Modus 10
 #define FW_DEBUG_BUILD     2  // Nur Debug-Zweig: bei sichtbarem neuen Debug-Stand +1, max 99
 
 #if FW_DEBUG_BUILD < 1 || FW_DEBUG_BUILD > 99
@@ -224,6 +224,13 @@ const uint8_t heartMask[8][8] = {
 SyncPacket txData;
 CRGB leds[NUM_LEDS];
 
+#ifndef ENABLE_COMPANION
+#define ENABLE_COMPANION 0
+#endif
+#if ENABLE_COMPANION
+#include "CompanionBLE.h"
+#endif
+
 // --- PEER TRACKING ---
 static BadgeNeighbors neighbors;
 uint8_t uniquePeerCount = 0;
@@ -246,8 +253,11 @@ static_assert(cappedBrightness(FX_BRIGHT, FX_BRIGHT, 5) > 0);
 
 static void applyBrightness(uint8_t requested, uint8_t ceiling) {
     portENTER_CRITICAL(&stateMux);
-    const uint8_t pct = brightnessPercent;
+    uint8_t pct = brightnessPercent;
     portEXIT_CRITICAL(&stateMux);
+#if ENABLE_COMPANION
+    pct = Companion::displayPrefs.cap(pct);
+#endif
     FastLED.setBrightness(cappedBrightness(requested, ceiling, pct));
 }
 float smoothRSSI = -95;
@@ -686,6 +696,9 @@ static void otaPoll(uint32_t now) {
     } else if (otaWaiting && (int32_t)(now - otaStartAt) >= 0) {
         // Vor dem Neustart sichern. Bei NVS-Fehler weiter im Schwarm bleiben.
         if (tapSave()) {
+#if ENABLE_COMPANION
+            Companion::stop();
+#endif
             otaRun();
         } else {
             // Einmal nachholen, dann den Auftrag für neue Auslöser freigeben.
@@ -1042,7 +1055,10 @@ static void imuPoll(uint32_t now) {
     if (imuFlutter && (int32_t)(now - imuFlutterUntil) >= 0) imuFlutter = false;
 #if IMU_AUTO_ROTATE
     portENTER_CRITICAL(&stateMux);
-    const bool rotate = controller.rotate;
+    bool rotate = controller.rotate;
+#if ENABLE_COMPANION
+    if (!controller.offline && Companion::displayPrefs.fixed) rotate = false;
+#endif
     portEXIT_CRITICAL(&stateMux);
     if (!rotate) heartRot = 0;
 #endif
@@ -1188,12 +1204,34 @@ void setup() {
 #endif
 }
 
+static CRGB localHeartColor() {
+#if ENABLE_COMPANION
+    const auto &p = Companion::displayPrefs;
+    if (p.custom) return CRGB(p.rgb[0], p.rgb[1], p.rgb[2]);
+#endif
+    return heartColor;
+}
+
 void loop() {
     uint32_t now = millis();
 
     // 1. MORSE ERKENNUNG (char-Array statt String)
     bool btn = (digitalRead(BUTTON_PIN) == LOW);
     if (btn && btnDownTime == 0) btnDownTime = now;
+#if ENABLE_COMPANION
+    if (!btn && btnDownTime != 0 && Companion::consumeButton(now - btnDownTime,
+#if OTA_ENABLED
+                                                            otaWaiting
+#else
+                                                            false
+#endif
+                                                            )) {
+        btnDownTime = 0;
+        morseLen = 0;
+        morseBuf[0] = 0;
+        now = millis();
+    }
+#endif
     if (!btn && btnDownTime != 0) {
         uint32_t duration = now - btnDownTime;
         char sym = (duration > 250) ? '-' : '.';
@@ -1428,7 +1466,7 @@ void loop() {
     else if (fs[E_PRIME].active) {  // endlos (Puls über den Schwarm-Takt, kein Zeitfenster nötig)
         modeBpm = 80;
         pulse = swarmPulse(120, 255);
-        fill_solid(leds, NUM_LEDS, heartColor);
+        fill_solid(leds, NUM_LEDS, localHeartColor());
         nscale8(leds, NUM_LEDS, pulse);
         if (random8() > 210) leds[random8(64)] = CRGB::White;
         activeMode = SYNC_MODE_PRIME;
@@ -1493,7 +1531,7 @@ void loop() {
         bool prime = isPrimeFast(totalDevices);
         modeBpm = prime ? 80 : 35;
         pulse = prime ? swarmPulse(120, 255) : swarmPulse(100, 255);
-        fill_solid(leds, NUM_LEDS, heartColor);
+        fill_solid(leds, NUM_LEDS, localHeartColor());
         nscale8(leds, NUM_LEDS, pulse);
         if (prime && random8() > 210) leds[random8(64)] = CRGB::White;
         activeMode = 0;
@@ -1529,6 +1567,15 @@ void loop() {
     if (syncSchedule.due(now, uniquePeerCount, fxChanged, [] { return esp_random(); })) {
         sendSync(activeMode, activeFxId);
     }
+
+#if ENABLE_COMPANION
+    portENTER_CRITICAL(&stateMux);
+    const uint8_t groupLimit = brightnessPercent;
+    const bool groupAuto = controller.rotate;
+    const bool timedOut = controller.offline;
+    portEXIT_CRITICAL(&stateMux);
+    Companion::frame(now, groupLimit, groupAuto && (timedOut || !Companion::displayPrefs.fixed), timedOut);
+#endif
 
     // 7. OUTPUT
     // Identify: volle Helligkeit. Ferngesteuerter Effekt (activeMode != 0): feste Helligkeit,
