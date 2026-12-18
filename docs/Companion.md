@@ -1,10 +1,10 @@
 # Herz-Schwarm Companion
 
-1.16.0 · 17.12.2026 · Lokaler Prototyp und Plattformkonzept
+1.16.0 · 18.12.2026 · Entwicklungsstand
 
 ## Aktueller Prototyp
 
-Auf dem Branch `feature/companion-ble` gibt es eine Windows-Oberfläche und eine CLI. Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Die Apps für Mobiltelefone und Uhren sind weitere Schritte.
+Auf dem Branch `feature/companion-ble` gibt es eine Windows-Oberfläche, eine CLI und eine [native Android-App](../android/README.md). Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Neue Clients werden nativ für die jeweilige Plattform entwickelt. [BLE-Dauertest und OTA-Prüfung](Companion-Test-2026-12-18.md)
 
 ### Build für ein einzelnes Testgerät
 
@@ -133,7 +133,7 @@ Entwurf für Control in Bytes, maximal 20 Bytes pro Nachricht. Version, Sequenz,
 - Arduino als BLE-Fernbedienung mit Drehgeber und Taster auf einem unterstützten Central-Board. Gemeinsame Protokolltests vor Entwicklung der Oberflächen. [ArduinoBLE](https://docs.arduino.cc/libraries/arduinoble/)
 - Sailfish OS mit Qt/QML und BlueZ. GATT-Zugriff und App-Berechtigungen zuerst am konkreten Telefon testen. [Sailfish OS](https://docs.sailfishos.org/Reference/Core_Areas_and_APIs/Networking/)
 - Garmin Connect IQ mit Monkey C als kurze Geräte-App. Am Zielmodell zuerst Scan, Profil, Verschlüsselung, Schreiben und Benachrichtigungen prüfen. Alternativ Befehle über die gekoppelte Telefon-App vermitteln. [Garmin](https://developer.garmin.com/connect-iq/api-docs/Toybox/BluetoothLowEnergy.html)
-- Android optional mit Kotlin und BluetoothGatt. [Android](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview)
+- [Android 0.1.0](../android/README.md) mit Kotlin und BluetoothGatt. [Android](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview)
 
 ## Freigabe in Stufen
 
@@ -168,7 +168,7 @@ Für ältere Geräte kann der Companion das vorhandene Pi-Dashboard im lokalen N
 - ESP32-S3, bestehende OTA-Partition mit 1.310.720 Byte. Der private OTA-Build mit BLE und RAM-Bonding belegt 1.186.423 Byte Programmspeicher. Das Image ist 1.186.576 Byte groß. Alle fünf GATT-UUIDs wurden im Image gefunden.
 - Öffentlicher USB-Build ohne BLE und ohne WLAN-Zugangsdaten belegt 924.063 Byte Programmspeicher. Keine Companion-UUID im Image.
 - Acht C++-Programme erfolgreich ausgeführt. Zusätzlich bestanden der Python-Selbsttest, die simulierten Verbindungsfälle und der Abgleich von sechs Befehlen zwischen Client und Firmware.
-- Windows-Kopplung, sechs Befehle und erneute Verbindung wurden am Testbadge mit USB-Musterabgleich geprüft. Der GUI-Test prüfte die 64 Musterfelder gegen den USB-Code, die Befehlsbestätigungen, das Lesen des Status und das Trennen. Danach wurde die Firmware ohne die temporäre USB-Teststeuerung geflasht und verifiziert. Offen bleiben der visuelle Vergleich, Stromaufnahme, Koexistenz im realen Schwarm und OTA mit BLE. Kein stabiler Release.
+- Windows-Kopplung, sechs Befehle und erneute Verbindung wurden am Testbadge mit USB-Musterabgleich geprüft. Der GUI-Test prüfte die 64 Musterfelder gegen den USB-Code, die Befehlsbestätigungen, das Lesen des Status und das Trennen. Danach wurde die Firmware ohne die temporäre USB-Teststeuerung geflasht und verifiziert. Offen bleiben der visuelle Vergleich, Stromaufnahme, Koexistenz im realen Schwarm und OTA über den Pi mit aktiver BLE-Verbindung. Kein stabiler Release.
 
 Die Offline-Tests lassen sich mit Python und einem C++17-Compiler aus dem Projektordner wiederholen.
 

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Herz" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#C5284C</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F2F4F8</item>
+    </style>
+</resources>
