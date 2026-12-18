@@ -40,7 +40,7 @@ class Badge : public QObject {
         connect(watch, &QDBusPendingCallWatcher::finished, this, [=]() {
             watch->deleteLater();
             if (id != epoch) return;
-            if (watch->isError()) { finish(member + ": " + watch->error().message()); return; }
+            if (watch->isError()) { finish(member + ": " + watch->error().name() + " " + watch->error().message()); return; }
             done(watch->reply());
         });
     }
@@ -58,6 +58,7 @@ class Badge : public QObject {
         scanning = false;
     }
     void finish(QString reason) {
+        qInfo() << "Herz session ended" << reason;
         ++epoch;
         deadline.stop();
         expiry.stop();
@@ -74,15 +75,23 @@ class Badge : public QObject {
         active = busy = false;
         emit ended(reason);
     }
-    void selectPeer() {
+    QSet<QString> cached, candidates;
+    void selectPeer(int remaining) {
         objects([=](const Objects &tree) {
-            QStringList found;
             for (auto it=tree.begin(); it!=tree.end(); ++it) {
                 const auto d = it.value().value(device);
-                if (it.key().path().startsWith(radio + "/dev_") && d.contains("RSSI")
+                if (it.key().path().startsWith(radio + "/dev_")
                     && d.value("UUIDs").toStringList().contains(uuid(0),Qt::CaseInsensitive)
-                    && !d.value("Connected").toBool()) found << it.key().path();
+                    && !d.value("Connected").toBool()
+                    && (d.contains("RSSI") || !cached.contains(it.key().path())))
+                    candidates.insert(it.key().path());
             }
+            if (remaining > 1) {
+                later(500,[=]{selectPeer(remaining-1);});
+                return;
+            }
+            const auto found = candidates.values();
+            qInfo() << "Herz scan candidates" << found.size();
             stopScan();
             if (found.size()!=1) {
                 finish(QString("%1 Badges gefunden. Nur ein BLE-Fenster öffnen.").arg(found.size()));
@@ -92,8 +101,9 @@ class Badge : public QObject {
             emit notice("Bluetooth-Kopplung am Telefon bestätigen.");
             bus.connect("org.bluez",peer,"org.freedesktop.DBus.Properties","PropertiesChanged",
                         this,SLOT(changed(QString,QVariantMap,QStringList)));
-            const bool paired = tree.value(QDBusObjectPath(peer)).value(device).value("Paired").toBool();
-            call(peer, device, paired ? "Connect" : "Pair", {}, [=](const QDBusMessage &) {
+            // Let BlueZ negotiate encryption on the protected session read.
+            // Direct Device1.Pair is privileged on Sailfish OS.
+            call(peer, device, "Connect", {}, [this](const QDBusMessage &) {
                 discover();
             });
         });
@@ -178,11 +188,15 @@ public:
                 if(it.value().value(adapter).value("Powered").toBool()) {radio=it.key().path();break;}
             }
             if(radio.isEmpty()){finish("Bitte Bluetooth aktivieren.");return;}
+            cached.clear();
+            candidates.clear();
+            for (auto it=tree.begin();it!=tree.end();++it)
+                if (it.value().contains(device)) cached.insert(it.key().path());
             QVariantMap filter{{"Transport","le"},{"UUIDs",QStringList{uuid(0)}}};
             call(radio,adapter,"SetDiscoveryFilter",{filter},[this](const QDBusMessage &){
                 scanning=true;
                 call(radio,adapter,"StartDiscovery",{},[this](const QDBusMessage &){
-                    later(5000,[this]{selectPeer();});
+                    later(500,[this]{selectPeer(10);});
                 });
             });
         });

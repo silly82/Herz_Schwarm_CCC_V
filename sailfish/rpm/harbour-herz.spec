@@ -1,5 +1,5 @@
 Name: harbour-herz
-Version: 0.1.0
+Version: 0.1.3
 Release: 1
 Summary: Herz-Schwarm BLE Companion
 License: MIT
@@ -32,5 +32,11 @@ Native Sailfish OS companion for one Herz-Schwarm LED badge.
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
+* Fri Dec 18 2026 Herz Companion <herz@example.invalid> - 0.1.3-1
+- Request encryption through the protected session read.
+
+* Fri Dec 18 2026 Herz Companion <herz@example.invalid> - 0.1.2-1
+- Collect BLE scan results and connect before pairing.
+
 * Fri Dec 18 2026 Herz Companion <herz@example.invalid> - 0.1.0-1
 - First Sailfish OS Companion test build.

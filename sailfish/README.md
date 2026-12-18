@@ -22,9 +22,13 @@ mb2 -t SailfishOS-5.1.0.11-aarch64 build
 
 Weitere Ziele sind `SailfishOS-5.1.0.11-armv7hl` und `SailfishOS-5.1.0.11-i486`. Die Pakete liegen danach in `RPMS`. i486 ist für den Emulator. Auf einem Telefon die zur installierten Sailfish-Architektur passende Variante verwenden.
 
-## Offene Geräteprüfung
+## Gerätetest mit 0.1.3 am 18.12.2026
 
-Auf einem echten Gerät BlueZ-Berechtigungen, Scan, Kopplung, Status und alle sechs Befehle prüfen. Mit einem zweiten offenen Badge muss die App abbrechen. Nach einer Trennung die neue BLE-Adresse erneut suchen. Keine Freigabe für den Store.
+Jolla Phone (2026), Sailfish OS 5.2.0.22 aarch64, Badge 1.16.0. Das mit SDK-Ziel 5.1.0.11 gebaute RPM wurde installiert und mit Sailjail gestartet. Der direkte Aufruf von Device1.Pair scheiterte mit org.freedesktop.DBus.Error.AuthFailed. Die App verbindet sich jetzt über Device1.Connect und lässt BlueZ beim Lesen der geschützten Sitzungsdaten die Verschlüsselung aushandeln.
+
+Geprüft wurden die Suche nach einem Badge, Kopplung, Musteranzeige, BOOT-Bestätigung, Status, Finden, Helligkeitslimit von 100 auf 50 Prozent und zurück, feste und automatische Ausrichtung, Blau, Zurücksetzen und Trennen. Die Prüfung erfolgte über die App und die Statusantworten des Badges. Die physische LED-Ausgabe wurde nicht unabhängig gemessen.
+
+Offen bleiben eine erneute Kopplung mit wechselnder Adresse, der Abbruch bei mehreren offenen Badges und der Ablauf der Sitzung. Keine Store-Freigabe.
 
 ## Oberflächentest ohne Display
 
