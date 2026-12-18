@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+X-Nemo-Application-Type=silica-qt5
+Name=Herz Companion
+Icon=harbour-herz
+Exec=harbour-herz
+
+[X-Sailjail]
+Permissions=Bluetooth
+OrganizationName=ch.zwx
+ApplicationName=Herz

@@ -4,7 +4,7 @@
 
 ## Aktueller Prototyp
 
-Auf dem Branch `feature/companion-ble` gibt es eine Windows-Oberfläche, eine CLI und eine [native Android-App](../android/README.md). Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Neue Clients werden nativ für die jeweilige Plattform entwickelt. [BLE-Dauertest und OTA-Prüfung](Companion-Test-2026-12-18.md)
+Auf dem Branch `feature/companion-ble` gibt es eine Windows-Oberfläche, eine CLI und native Test-Apps für [Android](../android/README.md), [Sailfish OS](../sailfish/README.md) und [Garmin](../garmin/README.md). Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Neue Clients werden nativ für die jeweilige Plattform entwickelt. [BLE-Dauertest und OTA-Prüfung](Companion-Test-2026-12-18.md)
 
 ### Build für ein einzelnes Testgerät
 
@@ -131,8 +131,8 @@ Entwurf für Control in Bytes, maximal 20 Bytes pro Nachricht. Version, Sequenz,
 
 - iOS mit SwiftUI und Core Bluetooth als erste vollständige App. [Apple](https://developer.apple.com/documentation/corebluetooth)
 - Arduino als BLE-Fernbedienung mit Drehgeber und Taster auf einem unterstützten Central-Board. Gemeinsame Protokolltests vor Entwicklung der Oberflächen. [ArduinoBLE](https://docs.arduino.cc/libraries/arduinoble/)
-- Sailfish OS mit Qt/QML und BlueZ. GATT-Zugriff und App-Berechtigungen zuerst am konkreten Telefon testen. [Sailfish OS](https://docs.sailfishos.org/Reference/Core_Areas_and_APIs/Networking/)
-- Garmin Connect IQ mit Monkey C als kurze Geräte-App. Am Zielmodell zuerst Scan, Profil, Verschlüsselung, Schreiben und Benachrichtigungen prüfen. Alternativ Befehle über die gekoppelte Telefon-App vermitteln. [Garmin](https://developer.garmin.com/connect-iq/api-docs/Toybox/BluetoothLowEnergy.html)
+- [Sailfish OS 0.1.0](../sailfish/README.md) nutzt Silica, QtDBus und BlueZ. Die App bietet einen Helligkeitsregler, fünf Farben und die Wahl zwischen automatischer und fester Ausrichtung. Auf dem Telefon zuerst die Bluetooth-Berechtigung und die Kopplung prüfen.
+- [Garmin 0.1.0](../garmin/README.md) nutzt Monkey C und verbindet sich direkt per BLE. Die Testziele fēnix 7 und Forerunner 970 unterstützen laut SDK die Kopplung über `requestBond()`. Je drei Helligkeits- und Farbvorgaben stehen zur Auswahl. Auf der Uhr Verschlüsselung und erneute Kopplung testen.
 - [Android 0.1.0](../android/README.md) mit Kotlin und BluetoothGatt. [Android](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview)
 
 ## Freigabe in Stufen
@@ -140,7 +140,7 @@ Entwurf für Control in Bytes, maximal 20 Bytes pro Nachricht. Version, Sequenz,
 1. 1.15.0 zuerst am Gerät abnehmen. Dann separater 1.16.0-Versuchsbuild mit abschaltbarem BLE. Buildgröße gegen die bestehende OTA-Partition prüfen. Der private 1.15.0-Build belegt bereits 987939 von 1310720 Byte Programmspeicher.
 2. Ein USB-Badge und ein Referenzclient. Zuordnung bei mehreren sichtbaren Herzen, Ablehnung unbestätigter Zugriffe, Trennung, Zeitablauf und erneutes Verbinden prüfen.
 3. Mit neun Badges je zehn Minuten bei BLE aus, Werbung und aktiver Bedienung vergleichen. Bildpausen, Alter der Funkmeldungen, verpasste Effekte, Strom und Temperatur protokollieren. Kein ungewollter Controller-Timeout, kein Neustart, keine zusätzlichen Taps. [Espressif zur gemeinsamen Funknutzung](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/coexist.html)
-4. Erst bei bestandenen Tests iOS-Beta, danach Sailfish- und Garmin-Prototyp am Zielgerät. Kein flächendeckendes BLE-Advertising bei Veranstaltungen.
+4. Android, Sailfish und Garmin einzeln am Zielgerät prüfen. Erst nach bestandenen Tests die iOS-Beta starten. Kein flächendeckendes BLE-Advertising bei Veranstaltungen.
 
 ## Kompatibilität mit älteren Badges
 

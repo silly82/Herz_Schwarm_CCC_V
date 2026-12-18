@@ -1,0 +1,11 @@
+/.mb2/
+/RPMS/
+/build*/
+*.pro.user*
+/.sfdk/
+/Makefile
+/documentation.list
+/harbour-herz
+/*.o
+/*.moc
+/.qmake.stash

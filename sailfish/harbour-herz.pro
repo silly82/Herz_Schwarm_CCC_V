@@ -1,0 +1,13 @@
+TARGET = harbour-herz
+CONFIG += c++11 link_pkgconfig
+PKGCONFIG += sailfishapp
+QT += quick qml dbus
+SOURCES += src/main.cpp
+target.path = /usr/bin
+desktop.files = harbour-herz.desktop
+desktop.path = /usr/share/applications
+qml.files = qml
+qml.path = /usr/share/harbour-herz
+icon.files = harbour-herz.svg
+icon.path = /usr/share/icons/hicolor/scalable/apps
+INSTALLS += target desktop qml icon
