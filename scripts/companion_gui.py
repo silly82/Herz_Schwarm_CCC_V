@@ -106,7 +106,10 @@ class App:
         button(line, "Auto", lambda: self.send("auto")).pack(side="right", padx=6)
         line = row(outer)
         for text, cmd in [("Finden", "finden"), ("Status lesen", "status"), ("Zurücksetzen", "reset")]:
-            button(line, text, lambda c=cmd: self.send(c)).pack(side="left", expand=True, fill="x", padx=2)
+            control = button(line, text, lambda c=cmd: self.send(c))
+            control.pack(side="left", expand=True, fill="x", padx=2)
+            if cmd == "reset":
+                self.reset_button = control
         label(outer, "Bluetooth LE   •   Änderungen bleiben bis zum Badge-Neustart aktiv.", 9, SUB).pack(anchor="w")
         self.idle()
         self.timer = root.after(50, self.drain)
@@ -137,6 +140,7 @@ class App:
     def idle(self, reason=""):
         self.busy = self.active = False
         self.current = self.deadline = None
+        self.disarm_reset()
         self.clock.config(text="")
         self.slider.set(100)
         self.connect.config(text="Verbinden", state="normal")
@@ -151,8 +155,18 @@ class App:
         self.percent.config(text="–")
         self.enable(False)
 
+    def disarm_reset(self):
+        self.reset_until = 0
+        self.reset_button.config(text="Zurücksetzen")
+
     def send(self, cmd):
         if self.active and self.commands.empty():
+            now = time.monotonic()
+            if cmd == "reset" and now >= self.reset_until:
+                self.reset_until = now + 4
+                self.reset_button.config(text="Bestätigen (4 s)")
+                return
+            self.disarm_reset()
             self.enable(False)
             self.commands.put(cmd)
 
@@ -237,6 +251,12 @@ class App:
                 self.choose.config(text=self.color.upper() if data[6] else "Standard")
                 self.draw()
                 self.enable(True)
+        if self.reset_until:
+            seconds = math.ceil(self.reset_until - time.monotonic())
+            if seconds <= 0:
+                self.disarm_reset()
+            else:
+                self.reset_button.config(text=f"Bestätigen ({seconds} s)")
         if self.deadline is not None:
             remaining = max(0, math.ceil(self.deadline-time.monotonic()))
             self.clock.config(text=f"≈ {remaining//60}:{remaining%60:02d} übrig",

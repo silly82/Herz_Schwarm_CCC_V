@@ -19,9 +19,9 @@ class HerzApp extends Application.AppBase {
 
 class Badge extends Ble.BleDelegate {
     const names = ["Status lesen","Finden","Limit 30 %","Limit 50 %","Limit 100 %",
-                   "Rot","Grün","Blau","Automatik","Fest","Reset?"];
-    const bodies = [null,[19],[16,30],[16,50],[16,100],[18,234,53,88],
-                    [18,17,155,121],[18,36,128,229],[17,0],[17,1],[20]];
+                   "Rot","Orange","Grün","Blau","Violett","Automatik","Fest","Reset?"];
+    const bodies = [null,[19],[16,30],[16,50],[16,100],[18,234,53,88],[18,250,155,41],
+                    [18,17,155,121],[18,36,128,229],[18,121,86,234],[17,0],[17,1],[20]];
     var uuids = [];
     var phase = "idle";
     var message = "BOOT 3 s halten";
@@ -185,28 +185,41 @@ class Badge extends Ble.BleDelegate {
             phase="verify";
             nextRead=tick+1;
         } else if (id.equals(uuids[2]) && phase.equals("verify")) {
-            if (v.size()!=3) { finish("Sitzungsfehler"); return; }
-            var bits=v[1]+256*v[2];
-            if (v[0]==3) {
-                pattern=bits;
-                Ui.requestUpdate();
-            } else if (v[0]==4) {
-                if (pattern==null || pattern!=bits) { finish("Falsches Muster"); return; }
-                confirmed=true;
-                phase="read";
-                operationLimit=tick+24;
-                limit=tick+480;
-            }
-            nextRead=tick+1;
+            receiveSession(v);
         } else if (id.equals(uuids[4]) && phase.equals("read")) {
             receiveStatus(v);
         }
     }
+    function receiveSession(v) {
+        if (v.size()!=3 || v[0]<1 || v[0]>4) { finish("Sitzungsfehler"); return; }
+        var bits=v[1]+256*v[2];
+        if (pattern!=null && (bits!=pattern || v[0]<3)) {
+            finish("Muster geändert");
+            return;
+        }
+        if (v[0]==3) {
+            pattern=bits;
+            Ui.requestUpdate();
+        } else if (v[0]==4) {
+            if (pattern==null || pattern!=bits) { finish("Falsches Muster"); return; }
+            confirmed=true;
+            phase="read";
+            operationLimit=tick+24;
+            limit=tick+480;
+        }
+        nextRead=tick+1;
+    }
     function receiveStatus(v) {
-        if (v.size()!=11) { finish("Statusfehler"); return; }
+        if (v.size()!=11 || v[1]>4 || v[2]<5 || v[2]>100 || v[2]%5!=0 ||
+            v[3]>v[2] || v[4]>1 || v[5]>1 || v[6]>1 || v[10]>1) {
+            finish("Statusfehler");
+            return;
+        }
         if (pending!=0 && v[0]!=pending) { nextRead=tick+1; return; }
         if (pending!=0 && v[1]==0) { limit=tick+480; }
-        line = (pending!=0 && v[1]!=0) ? "Fehler "+v[1] : "Limit "+v[2]+" %";
+        if (pending!=0 && v[1]==1) { finish("Neu verbinden"); return; }
+        var errors=["","","Befehl ungültig","Bitte warten","Sequenzkonflikt"];
+        line = (pending!=0 && v[1]!=0) ? errors[v[1]] : "Limit "+v[2]+" %";
         offline = v[10]==1;
         detail = "Aktiv "+v[3]+" % "+(v[5]==1 ? "Auto":"Fest");
         pending=0;
@@ -236,7 +249,7 @@ class Badge extends Ble.BleDelegate {
     function select() {
         if (phase.equals("idle")) { start(); return; }
         if (!phase.equals("ready")) { return; }
-        if (selected==10 && !reset) { reset=true; resetUntil=tick+16; Ui.requestUpdate(); return; }
+        if (selected==names.size()-1 && !reset) { reset=true; resetUntil=tick+16; Ui.requestUpdate(); return; }
         reset=false;
         operationLimit=tick+24;
         if (selected==0) { phase="read"; nextRead=tick+1; }

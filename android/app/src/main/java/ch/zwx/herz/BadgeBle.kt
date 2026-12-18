@@ -23,7 +23,11 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
     private var waiting=false
     private var seq=0
     private var sent=0L
-    private val timeout=Runnable { close("Zeitlimit erreicht.") }
+    private val timeout=Runnable {
+        close(if (waiting) "Befehl nicht bestätigt. Status nach dem Verbinden prüfen."
+              else if (code != null) "Keine Antwort vom Badge. BOOT erneut halten."
+              else "Zeitlimit erreicht. Bluetooth-Kopplung prüfen.")
+    }
     private fun arm(ms:Long) {
         h.removeCallbacks(timeout)
         h.postDelayed(timeout,ms)
@@ -67,6 +71,7 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
         h.postDelayed({
             if(generation==token) safe {
                 stopScan()
+                if(devices.isEmpty()) error("Kein Badge gefunden. BOOT 3 Sekunden halten und loslassen.")
                 if(devices.size!=1) error("${devices.size} Badges gefunden. Nur ein Badge öffnen.")
                 emit("message","Verbinde …")
                 gatt=devices.values.single().connectGatt(context,false,cbGatt,BluetoothDevice.TRANSPORT_LE)
@@ -86,10 +91,10 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
     private val cbGatt=object:BluetoothGattCallback(){
         override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int)=callback(g){
             if(status!=0 || newState==0) close("Verbindung beendet ($status).")
-            else if(newState==2) check(g.discoverServices())
+            else if(newState==2) check(g.discoverServices()) { "Dienstsuche nicht möglich." }
         }
         override fun onServicesDiscovered(g:BluetoothGatt,status:Int)=callback(g){
-            check(status==0)
+            check(status==0) { "Dienstsuche fehlgeschlagen ($status)." }
             read(1)
         }
         override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,status:Int) {
@@ -114,9 +119,11 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
                 read(2)
             }
             uuid(2)->{
-                if(b.size==3){
+                check(b.size==3 && u(0) in 1..4) { "Ungültige Sitzungsdaten." }
+                run {
                     val pattern=u(1)+256*u(2)
-                    if(u(0)==3 && code!=pattern){code=pattern;emit("pattern",pattern.toString())}
+                    check(code==null || (code==pattern && u(0)>=3)) { "Muster geändert. Neu verbinden." }
+                    if(u(0)==3 && code==null){code=pattern;emit("pattern",pattern.toString())}
                     if(u(0)==4){
                         check(code==pattern){"Muster stimmt nicht überein."}
                         active=true
@@ -128,7 +135,14 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
                 h.postDelayed({safe {read(2)}},300)
             }
             uuid(4)->{
-                check(b.size==11)
+                check(b.size==11 && u(1) in 0..4 && u(2) in 5..100 && u(2)%5==0 &&
+                    u(3)<=u(2) && u(4)<=1 && u(5)<=1 && u(6)<=1 && u(10)<=1) {
+                    "Ungültige Statusdaten."
+                }
+                if(waiting && u(0)==seq && u(1)==1) {
+                    close("Sitzung gesperrt (1). Neu verbinden und Muster bestätigen.")
+                    return
+                }
                 if(waiting && u(0)!=seq){
                     h.postDelayed({safe {read(4)}},120)
                     return
@@ -136,7 +150,12 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
                 h.removeCallbacks(timeout)
                 if(waiting){
                     if(u(1)==0)emit("active","120")
-                    emit("message",listOf("Gespeichert","Gesperrt","Ungültig","Zu schnell","Sequenzkonflikt").getOrNull(u(1))?:"Fehler")
+                    emit("message",when(u(1)) {
+                        0 -> "Befehl bestätigt."
+                        2 -> "Ungültiger Befehl (2). Einstellungen prüfen."
+                        3 -> "Zu schnell (3). Kurz warten und erneut versuchen."
+                        else -> "Sequenzkonflikt (4). Neu verbinden."
+                    })
                 }
                 waiting=false
                 active=true
@@ -147,6 +166,7 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
     fun refresh()=safe {
         if(!active)return@safe
         active=false
+        emit("busy","Status wird geladen …")
         arm(5000)
         read(4)
     }
@@ -156,6 +176,7 @@ class BadgeBle(private val context: Context, private val emit: (String,String)->
         if(now-sent<250){emit("message","Bitte kurz warten.");return@safe}
         active=false
         waiting=true
+        emit("busy","Warte auf Bestätigung …")
         sent=now
         seq=seq%255+1
         arm(5000)

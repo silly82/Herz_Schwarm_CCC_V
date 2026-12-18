@@ -11,7 +11,9 @@ def uuid(index):
 
 
 SERVICE, INFO, SESSION, CONTROL, STATE = map(uuid, range(5))
-ERRORS = ("OK", "gesperrt", "ungültig", "zu schnell", "Sequenzkonflikt")
+ERRORS = ("OK", "1 · Sitzung gesperrt. Neu verbinden.", "2 · Ungültiger Befehl.",
+          "3 · Zu schnell. Kurz warten und erneut versuchen.", "4 · Sequenzkonflikt. Neu verbinden.")
+GATT_TIMEOUT = 6
 
 
 def packet(line, seq):
@@ -39,9 +41,14 @@ def pattern(code):
                      for y in range(4))
 
 
+def validate_state(data):
+    if (len(data) != 11 or data[1] >= len(ERRORS) or not 5 <= data[2] <= 100
+            or data[2] % 5 or data[3] > data[2] or any(data[i] > 1 for i in (4, 5, 6, 10))):
+        raise ValueError("Ungültiger Badge-Status. Bitte Firmware und Profil prüfen.")
+
+
 def describe(data):
-    if len(data) != 11:
-        raise ValueError("Unbekanntes Statusformat")
+    validate_state(data)
     color = data[7:10].hex().upper() if data[6] else "Standard"
     return (f"Persönlich {data[2]} % | Wirksam {data[3]} % | Farbe {color} | "
             f"Ausrichtung {'automatisch' if data[5] else 'fest'} | "
@@ -105,7 +112,10 @@ async def run(events=None, next_command=None):
     async with BleakClient(devices[0], timeout=40, **options) as client:
         message("GATT verbunden. Lese Firmware …")
         async def read(char):
-            return bytes(await client.read_gatt_char(char, use_cached=False))
+            data = bytes(await asyncio.wait_for(client.read_gatt_char(char, use_cached=False), GATT_TIMEOUT))
+            if char == STATE:
+                validate_state(data)
+            return data
 
         info = await read(INFO)
         if len(info) != 5 or info[0] != 1 or info[4] & 31 != 31:
@@ -119,9 +129,15 @@ async def run(events=None, next_command=None):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             status = await read_session(client, read) if shown is None else await read(SESSION)
-            if len(status) == 3:
+            if len(status) != 3 or status[0] not in (1, 2, 3, 4):
+                raise ValueError("Ungültige BLE-Sitzung. Neu verbinden.")
+            if shown is not None and status[0]<3:
+                raise RuntimeError("Sitzung unterbrochen. Neu verbinden.")
+            if status[0] in (3, 4):
                 code = int.from_bytes(status[1:], "little")
-                if status[0] == 3 and shown != code:
+                if shown is not None and code != shown:
+                    raise RuntimeError("Muster hat sich geändert. Neu verbinden.")
+                if status[0] == 3 and shown is None:
                     if events:
                         events("pattern", code)
                     else:
@@ -139,13 +155,24 @@ async def run(events=None, next_command=None):
         if not events:
             print("Befehle: status, limit 30, farbe FF3388, auto, fest, finden, reset, ende")
         report(await read(STATE))
+        reset_until = 0
+        expires = time.monotonic() + 120
         while client.is_connected:
+            if time.monotonic() >= expires:
+                raise TimeoutError("Sitzung abgelaufen. BOOT 3 Sekunden halten und neu verbinden.")
             if next_command:
                 line = await next_command()
                 if line is None:
                     continue
             else:
                 line = (await asyncio.to_thread(input, "Herz > ")).strip().lower()
+                if time.monotonic() >= expires:
+                    raise TimeoutError("Sitzung abgelaufen. Neu verbinden.")
+                if line == "reset" and time.monotonic() >= reset_until:
+                    reset_until = time.monotonic() + 4
+                    print("Zur Bestätigung innerhalb von 4 Sekunden erneut reset eingeben.")
+                    continue
+                reset_until = 0
             if line == "ende":
                 return
             if line == "status":
@@ -156,12 +183,17 @@ async def run(events=None, next_command=None):
             except ValueError as exc:
                 print(exc)
                 continue
-            await client.write_gatt_char(CONTROL, request, response=True)
+            await asyncio.wait_for(client.write_gatt_char(CONTROL, request, response=True), GATT_TIMEOUT)
+            ack_deadline = time.monotonic() + GATT_TIMEOUT
             for _ in range(20):
                 await asyncio.sleep(0.06)
-                result = await read(STATE)
-                if len(result) == 11 and result[0] == seq:
-                    report(result, ERRORS[result[1]] if result[1] < len(ERRORS) else "Fehler")
+                result = await asyncio.wait_for(read(STATE), ack_deadline - time.monotonic())
+                if result[0] == seq:
+                    if result[1] == 1:
+                        raise RuntimeError(ERRORS[1])
+                    if result[1] == 0:
+                        expires = time.monotonic() + 120
+                    report(result, ERRORS[result[1]])
                     break
             else:
                 raise RuntimeError("Keine Anwendungsbestätigung")

@@ -33,6 +33,24 @@ class WindowsAppTest(unittest.TestCase):
             self.assertLess(time.monotonic(), end, self.app.note.cget("text"))
             time.sleep(.01)
 
+    def test_reset_expiry_and_cancellation(self):
+        import queue
+        self.root.update_idletasks()
+        app = self.app
+        app.active = True
+        app.commands = queue.Queue()
+        with patch("time.monotonic", side_effect=[10, 14, 15, 16, 17]):
+            app.send("reset")
+            app.send("reset")
+            self.assertTrue(app.commands.empty())
+            app.send("status")
+            self.assertEqual(app.commands.get_nowait(), "status")
+            app.send("reset")
+            self.assertTrue(app.commands.empty())
+            app.send("reset")
+            self.assertEqual(app.commands.get_nowait(), "reset")
+        app.active = False
+
     def test_connect_apply_disconnect(self):
         app = self.app
         app.connect.invoke()

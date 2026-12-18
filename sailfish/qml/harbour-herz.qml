@@ -19,6 +19,14 @@ ApplicationWindow {
     property bool offline: false
     property bool resetArmed: false
     readonly property bool ready: activeBadge && !pending
+    function rejection(result) {
+        switch (result) {
+        case 2: return "Ungültiger Befehl (2). Einstellungen prüfen."
+        case 3: return "Zu schnell (3). Kurz warten und erneut versuchen."
+        case 4: return "Sequenzkonflikt (4). Status lesen und erneut versuchen."
+        default: return "Befehl abgelehnt (" + result + ")."
+        }
+    }
     function send(op, args) {
         if (!ready) return
         resetArmed = false
@@ -55,8 +63,8 @@ ApplicationWindow {
             app.automatic = data[5] === 1
             app.heart = data[6] ? Qt.rgba(data[7]/255,data[8]/255,data[9]/255,1) : "#ff506d"
             app.offline = data[10] === 1
-            app.hint = written && !ok ? "Befehl abgelehnt, Fehler " + data[1] :
-                       (app.offline ? "Controller-Timeout" : "Einstellungen vom Badge gelesen")
+            app.hint = written ? (ok ? "Befehl bestätigt." : app.rejection(data[1]))
+                               : "Status vom Badge gelesen."
         }
         onEnded: {
             app.session = false
@@ -158,7 +166,13 @@ ApplicationWindow {
                             text: "Limit übernehmen"
                             onClicked: app.send(16,[Math.round(brightness.value)])
                         }
-                        Label { text: app.activeBadge ? "Wirksam " + app.effective + " %" : "Noch kein Status"; font.pixelSize: Theme.fontSizeSmall }
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            font.pixelSize: Theme.fontSizeSmall
+                            text: app.activeBadge ? "Limit " + app.limit + " % · Wirksam " + app.effective + " %" +
+                                                    (app.offline ? " · Controller offline" : "") : "Noch kein Status"
+                        }
                         SectionHeader { text: "Herzfarbe" }
                         Row {
                             width: parent.width
@@ -189,7 +203,7 @@ ApplicationWindow {
                         Button { anchors.horizontalCenter: parent.horizontalCenter; text: "Status lesen"; onClicked: app.send(0,[]) }
                         Button {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: app.resetArmed ? "Reset bestätigen" : "Zurücksetzen"
+                            text: app.resetArmed ? "Reset bestätigen (4 s)" : "Zurücksetzen"
                             onClicked: {
                                 if (app.resetArmed) app.send(20,[])
                                 else { app.resetArmed = true; resetTimer.restart() }

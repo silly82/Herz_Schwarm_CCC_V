@@ -19,7 +19,7 @@ function resetWindow(logger) {
     var b=new Badge();
     b.phase="ready";
     b.limit=480;
-    b.selected=10;
+    b.selected=b.names.size()-1;
     b.select();
     for(var i=0;i<15;i++) { b.step(); }
     Test.assert(b.reset);
@@ -53,7 +53,7 @@ function responses(logger) {
     b.pending=8;
     b.receiveStatus([8,3,50,30,0,1,0,0,0,0,0]b);
     Test.assertEqual(494,b.limit);
-    Test.assertEqual("Fehler 3",b.line);
+    Test.assertEqual("Bitte warten",b.line);
     b.receiveStatus([1,2]b);
     Test.assertEqual("idle",b.phase);
     return true;
@@ -62,8 +62,8 @@ function responses(logger) {
 (:test)
 function wireCommands(logger) {
     var b=new Badge();
-    var expected=[[19],[16,30],[16,50],[16,100],[18,234,53,88],[18,17,155,121],
-                  [18,36,128,229],[17,0],[17,1],[20]];
+    var expected=[[19],[16,30],[16,50],[16,100],[18,234,53,88],[18,250,155,41],[18,17,155,121],
+                  [18,36,128,229],[18,121,86,234],[17,0],[17,1],[20]];
     for(var i=0;i<expected.size();i++) {
         var cmd=b.command(255,i+1);
         Test.assertEqual(1,cmd[0]);
@@ -72,4 +72,39 @@ function wireCommands(logger) {
         for(var k=0;k<expected[i].size();k++) { Test.assertEqual(expected[i][k],cmd[k+2]); }
     }
     return true;
+}
+
+(:test)
+function verifyPattern(logger) {
+    var b=new Badge();
+    b.receiveSession([3,1,128]b);
+    b.receiveSession([3,2,128]b);
+    Test.assertEqual("Muster geändert",b.message);
+    b.receiveSession([4,2,128]b);
+    Test.assert(!b.confirmed);
+    b.receiveSession([3,1,128]b);
+    b.receiveSession([4,1,128]b);
+    Test.assert(b.confirmed);
+    return true;
+}
+
+(:test)
+function invalidState(logger) {
+    var b=new Badge();
+    assertBad(b, [1,5,50,30,0,1,0,0,0,0,0]b);
+    assertBad(b, [1,0,51,30,0,1,0,0,0,0,0]b);
+    assertBad(b, [1,0,50,60,0,1,0,0,0,0,0]b);
+    assertBad(b, [1,0,50,30,0,1,0,0,0,0,2]b);
+    b.pending=1;
+    b.receiveStatus([1,1,50,30,0,1,0,0,0,0,0]b);
+    Test.assertEqual("Neu verbinden",b.message);
+    return true;
+}
+
+(:testHelper)
+function assertBad(b,frame) {
+    b.phase="read";
+    b.receiveStatus(frame);
+    Test.assertEqual("idle",b.phase);
+    Test.assertEqual("Statusfehler",b.message);
 }

@@ -87,6 +87,35 @@ class SessionTest(TestCase):
                     self.assertEqual(len(badge.writes), 1)
             badge.pair.assert_not_awaited()
 
+    def test_malformed_state(self):
+        valid = SimulatedBadge().state
+        client.validate_state(valid)
+        for i, value in [(1, 5), (2, 0), (2, 51), (2, 105), (3, 101),
+                         (4, 2), (5, 2), (6, 2), (10, 2)]:
+            data = bytearray(valid)
+            data[i] = value
+            with self.subTest(index=i, value=value), self.assertRaises(ValueError):
+                client.validate_state(data)
+        for data in (valid[:-1], valid + bytes(1)):
+            with self.assertRaises(ValueError):
+                client.validate_state(data)
+
+    def test_changed_pattern_before_confirmation(self):
+        badge = SimulatedBadge()
+        badge.session = iter([bytes([3, 1, 128]), bytes([3, 2, 128]), bytes([4, 2, 128])])
+        with self.assertRaisesRegex(RuntimeError, "Muster"):
+            self.exercise(badge, [object()])
+        self.assertFalse(badge.writes)
+
+    def test_locked_write_ends_session(self):
+        badge = SimulatedBadge()
+        async def reject(uuid, data, response):
+            badge.state = bytes([data[1], 1]) + badge.state[2:]
+        badge.write_gatt_char = reject
+        with self.assertRaisesRegex(RuntimeError, "gesperrt"):
+            self.exercise(badge, [object()])
+        self.assertFalse(badge.is_connected)
+
     def test_confirm_and_apply(self):
         badge = SimulatedBadge()
         output = self.exercise(badge, [object()])

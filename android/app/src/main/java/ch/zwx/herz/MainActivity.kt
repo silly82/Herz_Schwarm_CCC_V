@@ -207,10 +207,17 @@ class MainActivity : Activity() {
         actions.put(button("Finden") { ble.send(0x13) }, weight = 1f)
         actions.put(button("Status lesen") { ble.refresh() }, 8, 1f)
         panel.put(button("Zurücksetzen") {
-            dialog = AlertDialog.Builder(this).setTitle("Einstellungen zurücksetzen?")
-                .setMessage("Helligkeit, Farbe und Ausrichtung auf dem Badge werden zurückgesetzt.")
+            val expires = SystemClock.elapsedRealtime() + 4000L
+            val resetDialog = AlertDialog.Builder(this).setTitle("Einstellungen zurücksetzen?")
+                .setMessage("Helligkeit, Farbe und Ausrichtung auf dem Badge werden zurückgesetzt. Bitte innerhalb von 4 Sekunden bestätigen.")
                 .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Zurücksetzen") { _, _ -> if (active) ble.send(0x14) }.show()
+                .setPositiveButton("Zurücksetzen") { _, _ ->
+                    if (active && SystemClock.elapsedRealtime() < expires) ble.send(0x14)
+                }.show()
+            dialog = resetDialog
+            val dismiss = Runnable { resetDialog.dismiss() }
+            timer.postDelayed(dismiss, 4000L)
+            resetDialog.setOnDismissListener { timer.removeCallbacks(dismiss) }
         }.apply { setTextColor(accent) }, 8)
         panel.put(label("Änderungen bleiben bis zum Neustart des Badges aktiv.", 14, muted), 12)
         idle("")
@@ -351,6 +358,10 @@ class MainActivity : Activity() {
             "done" -> idle(text)
             "version" -> version.text = "Firmware $text"
             "message" -> note.text = text
+            "busy" -> {
+                enable(false)
+                note.text = text
+            }
             "pattern" -> {
                 val code = text.toIntOrNull()?.takeIf { it in 0..65535 } ?: return
                 titleLine.text = "Muster vergleichen"
@@ -396,9 +407,8 @@ class MainActivity : Activity() {
         style(auto, auto.isSelected)
         style(fixed, fixed.isSelected)
         rotationLabel.text = if (u(5) == 1) "Automatische Drehung aktiv" else "Drehung fest"
-        if (note.text == "Status wird geladen …" || note.text == "Controller-Timeout" ||
-            note.text == "Kein Controller-Timeout")
-            note.text = if (u(10) == 1) "Controller-Timeout" else "Kein Controller-Timeout"
+        titleLine.text = if (u(10) == 1) "Controller offline" else "Verbunden"
+        if (note.text == "Status wird geladen …") note.text = "Status gelesen."
         enable(true)
     }
 

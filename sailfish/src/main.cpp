@@ -19,6 +19,14 @@ static QString uuid(int n) {
     return QString("f46d200%1-8196-4d47-a562-014f83b920a1").arg(n);
 }
 
+static bool validStatus(const QByteArray &r) {
+    if (r.size()!=11) return false;
+    const int limit = quint8(r.at(2));
+    return quint8(r.at(1))<=4 && limit>=5 && limit<=100 && limit%5==0
+        && quint8(r.at(3))<=limit && quint8(r.at(4))<=1 && quint8(r.at(5))<=1
+        && quint8(r.at(6))<=1 && quint8(r.at(10))<=1;
+}
+
 class Badge : public QObject {
     Q_OBJECT
     QDBusConnection bus = QDBusConnection::systemBus();
@@ -137,25 +145,36 @@ class Badge : public QObject {
     }
     void poll() {
         read(2,[this](QByteArray s) {
-            if (s.size()==3) {
-                const int pattern = quint8(s.at(1)) | (quint8(s.at(2))<<8);
-                if (s.at(0)==3 && shown!=pattern) { shown=pattern; emit verify(pattern); }
-                if (s.at(0)==4) {
-                    if (shown!=pattern) { finish("Muster stimmt nicht überein."); return; }
-                    active=true;
-                    expiry.start(120000);
-                    deadline.start(5000);
-                    report(false);
-                    return;
-                }
+            if (s.size()!=3 || s.at(0)==0 || quint8(s.at(0))>4) {
+                finish("Ungültige Sitzungsdaten."); return;
+            }
+            const int pattern = quint8(s.at(1)) | (quint8(s.at(2))<<8);
+            if (shown>=0 && (pattern!=shown || s.at(0)<3)) {
+                finish("Muster geändert. Neu verbinden."); return;
+            }
+            if (s.at(0)==3 && shown<0) {
+                shown=pattern;
+                emit verify(pattern);
+            }
+            if (s.at(0)==4) {
+                if (shown!=pattern) { finish("Muster stimmt nicht überein."); return; }
+                active=true;
+                busy=true;
+                expiry.start(120000);
+                deadline.start(5000);
+                report(false);
+                return;
             }
             later(300,[this]{poll();});
         });
     }
     void report(bool written) {
         read(4,[=](QByteArray r) {
-            if (r.size()!=11) { finish("Status unvollständig."); return; }
+            if (!validStatus(r)) { finish("Ungültige Statusdaten."); return; }
             if (written && quint8(r.at(0))!=seq) { later(100,[this]{report(true);}); return; }
+            if (written && r.at(1)==1) {
+                finish("Sitzung gesperrt oder abgelaufen (1)."); return;
+            }
             deadline.stop();
             const bool ok = written && r.at(1)==0;
             if (ok) expiry.start(120000);
@@ -176,7 +195,8 @@ public:
         qDBusRegisterMetaType<Objects>();
         deadline.setSingleShot(true);
         expiry.setSingleShot(true);
-        connect(&deadline,&QTimer::timeout,this,[this]{finish("Zeitlimit erreicht.");});
+        connect(&deadline,&QTimer::timeout,this,[this]{finish(active ? "Keine Antwort vom Badge nach 5 Sekunden."
+                : "Zeit zum Verbinden abgelaufen.");});
         connect(&expiry,&QTimer::timeout,this,[this]{finish("Sitzung abgelaufen.");});
     }
     ~Badge() { if (!peer.isEmpty() || scanning) finish(""); }
@@ -237,6 +257,17 @@ int main(int argc, char **argv) {
         badge.status({1,0,50,32,0,1,0,0,0,0,1},false,false);
         if (!root->property("ready").toBool() || !root->property("automatic").toBool()
             || root->property("effective").toInt()!=32 || !root->property("offline").toBool()) return 4;
+        QByteArray sample=QByteArray::fromHex("0100322000010000000001");
+        if (!validStatus(sample) || validStatus(sample.left(10))) return 6;
+        for (int field : {1,2,3,4,5,6,10}) {
+            auto invalid=sample;
+            invalid[field]=char(255);
+            if (validStatus(invalid)) return 7;
+        }
+        for (int result=2;result<=4;++result) {
+            badge.status({1,result,50,32,0,1,0,0,0,0,1},true,false);
+            if (!root->property("hint").toString().contains(QString("(%1)").arg(result))) return 8;
+        }
         badge.ended("Test");
         return root->property("ready").toBool() ? 5 : 0;
     }
