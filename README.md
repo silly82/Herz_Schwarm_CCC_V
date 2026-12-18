@@ -425,6 +425,18 @@ Die Waveshare ESP32-S3-Matrix hat einen Beschleunigungssensor (QMI8658, I²C: SD
 | **Herz immer aufrecht:** dreht das Herz in 90°-Schritten nach der Schwerkraft | **an** | `IMU_AUTO_ROTATE=1`, dazu `IMU_ROTATION_OFFSET` (0–3) und `IMU_MIRROR` (0/1) |
 | **Abdunkeln in Ruhe:** nach der eingestellten Zeit ohne Bewegung leuchtet das normale Herz nur mit `BRIGHT_MIN` | **aus** | `IMU_REST_DIM_MS` (z. B. `300000` für 5 min) |
 
+### Firmwarekontrolle ab Pi-App 0.12.0
+
+**Dashboard → Badge-Update** zeigt die Version des auf dem Pi hinterlegten Images und die Anzahl älterer Kandidaten. Ohne hinterlegte Datei gibt es keinen Sollwert. Die Detailseite vergleicht die Versionsnummern numerisch. Grün bedeutet gleiche Version, Gelb eine ältere Version und Rot fehlende Unterstützung für Gruppen-OTA vor 1.12.0. Neuere Versionen, Debug-Builds, unbekannte Werte und Meldungen über 15 Sekunden werden übersprungen. Auch bei ausbleibenden Bridge-Listen altern die Einträge weiter.
+
+Die Bridge sendet keine Build-Optionen. Die Versionsangabe zeigt deshalb nur, welche Funktionen möglich sind. Das hinterlegte OTA-Image wird auf den OTA-Release-Marker und alle fünf BLE-UUIDs geprüft. Die BLE-Erkennung dient der Information. Ein USB-Build und ein privater OTA-Build derselben Version können am Funk identisch aussehen. Gleiche Versionen lassen sich nicht per OTA austauschen.
+
+Im verwalteten Pi-Hotspot-Modus kann ein freigegebener Rechner eine einzelne MAC, einen Pilotlauf mit bis zu zwei Kandidaten oder alle geeigneten Badges in Gruppen von maximal zehn ansprechen. Vor dem Senden wird jedes Ziel erneut geprüft. Ein geändertes Image erfordert eine neue Auswahl. Im klassischen WLAN-Modus bleibt der bisherige Sammelruf bestehen.
+
+Der Pi bestätigt einen Auftrag pro MAC erst nach autorisierter Download-Anfrage und frischer Meldung der Zielversion nach dem Senden. Die Version ist kein kryptografischer Nachweis der installierten Datei. Ohne Bestätigung stoppt der Lauf nach 90 Sekunden Wartezeit für die Gruppe. Vor einem erneuten Versuch offene MACs, Funkreichweite und privaten OTA-Build prüfen. Der letzte Auftrag bleibt bis zum nächsten Lauf oder App-Neustart im Speicher.
+
+**English · Firmware check** — The staged image defines the target. The dashboard counts eligible older badges. The managed hotspot supports one MAC, a two-badge pilot or groups of up to ten. Reports older than 15 seconds, debug builds, unknown versions and downgrades are excluded. BLE and OTA build flags cannot be inferred from version alone. A successful update requires both an authorized download request and a fresh target version report from the selected MAC after dispatch. The group stops after 90 seconds without confirmation.
+
 ### Controller-Timeout ab Badge 1.15.0 und Pi-App 0.11.0
 
 Im Dashboard unter „Maximale Helligkeit“ sind 30, 45, **60** (Standard), 90, 120, 180 oder 300 Sekunden wählbar. Die Pi-App sendet auch bei geschlossenem Browser alle 10 Sekunden über die Bridge 0.7.0. Die Einstellung gilt bis zum Neustart der App.
@@ -539,7 +551,7 @@ Das A.B.C.D-Schema oben beschreibt **nur die Badge-Firmware** (`Herz_Schwarm_CCC
 | Badge (Schwarm) | `Herz_Schwarm_CCC_V.ino` | `FW_VERSION_MAJOR/MINOR/PATCH` | 1.16.0 |
 | Basisstation | `Herz_Schwarm_BaseStation/Herz_Schwarm_BaseStation.ino` | `BASESTATION_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
 | Bridge (Nerves-Adapter) | `herz_schwarm_nerves/firmware/esp32_bridge/esp32_bridge.ino` | `BRIDGE_FW_MAJOR/MINOR/PATCH` | 0.7.0 |
-| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.11.0 |
+| Nerves/Phoenix-App | `herz_schwarm_nerves/mix.exs` | `@version` | 0.12.0 |
 | Flash-Tooling (Python) | `scripts/flashlib/__init__.py` | `__version__` | 0.3.0 |
 
 Jedes Modul wird unabhängig gebaut, geflasht bzw. deployed — eine einzige globale Versionsnummer für alles ist bewusst nicht das Ziel. `scripts/version.sh all` zeigt den aktuellen Stand aller fünf; `scripts/version.sh tag` schreibt sie als Snapshot in die Tag-Message des `vA.B.C.D`-Releases (D bleibt reiner Git-Commit-Zähler seit dem letzten `vA.B.C`-Tag, repo-weit — nicht auf Badge-Änderungen beschränkt).

@@ -60,6 +60,67 @@ defmodule HerzSchwarmWeb.BadgeUpdateLiveTest do
     refute html =~ ~s(id="badge-fw-none")
   end
 
+  test "Firmwarekontrolle compares the staged image, never promises BLE on the device" do
+    with_info(%{
+      path: "unused",
+      md5: :binary.copy(<<1>>, 16),
+      size: 2048,
+      version: {1, 16, 0},
+      ble: true
+    })
+
+    tracker = HerzSchwarm.PeerTracker
+    old = :sys.get_state(tracker)
+    on_exit(fn -> :sys.replace_state(tracker, fn _ -> old end) end)
+
+    rows =
+      for {v, i} <- Enum.with_index(["1.12.1", "1.16.0", "1.17.0", "1.11.0", "1.15.0+debug.01"]) do
+        %{mac: "00:11:22:33:44:5#{i}", fw: v, age_ms: 5, rssi: -40}
+      end
+
+    :sys.replace_state(tracker, fn s ->
+      %{s | peers: rows, snapshot_ms: System.monotonic_time(:millisecond)}
+    end)
+
+    html = build_conn() |> get("/badge-update") |> html_response(200)
+
+    for text <- [
+          "Firmwarekontrolle",
+          "BLE-Profil 1 erkannt",
+          "Aktuell",
+          "Veraltet",
+          "Neuer",
+          "Kein Gruppen-OTA",
+          "Unbekannt / Debug",
+          "Gruppen-OTA und BLE möglich"
+        ] do
+      assert html =~ text
+    end
+
+    refute html =~ ~s(phx-value-scope="one")
+
+    {:ok, socket} =
+      HerzSchwarmWeb.BadgeUpdateLive.mount(%{}, %{}, %Phoenix.LiveView.Socket{endpoint: @endpoint})
+
+    assigns =
+      Map.merge(socket.assigns, %{
+        managed: true,
+        admin: true,
+        key_configured: true,
+        bridge_connected: true
+      })
+
+    managed =
+      HerzSchwarmWeb.BadgeUpdateLive.render(assigns)
+      |> Phoenix.HTML.Safe.to_iodata()
+      |> IO.iodata_to_binary()
+
+    assert length(Regex.scan(~r/phx-value-scope="one"/, managed)) == 1
+    assert managed =~ ~s(phx-value-mac="00:11:22:33:44:50")
+    assert managed =~ ~s(phx-value-image="01010101010101010101010101010101")
+    assert managed =~ "Alle veralteten Kandidaten aktualisieren (1)"
+  end
+
   test "Dashboard verlinkt auf die Badge-Update-Seite" do
     html = build_conn() |> get("/") |> html_response(200)
     assert html =~ ~s(href="/badge-update")

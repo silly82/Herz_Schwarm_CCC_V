@@ -1,10 +1,19 @@
 defmodule HerzSchwarm.OtaBatch do
   @moduledoc "Directly reachable badges only. At most ten outstanding updates."
   use GenServer
-  alias HerzSchwarm.{BadgeOta, Bridge, BridgeUpdater, PeerTracker}
+  alias HerzSchwarm.{BadgeOta, Bridge, BridgeUpdater, PeerTracker, FirmwareCheck}
 
   @unit "herz-ota.service"
-  @idle %{active: false, message: "Bereit", total: 0, done: 0, missing: []}
+  @idle %{
+    active: false,
+    message: "Bereit",
+    total: 0,
+    done: 0,
+    missing: [],
+    confirmed: [],
+    target: nil,
+    downloaded: []
+  }
 
   def managed?, do: System.get_env("HERZ_OTA_AP") == "1"
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -13,11 +22,22 @@ defmodule HerzSchwarm.OtaBatch do
   def start(info, scope) when scope in [:pilot, :all],
     do: GenServer.call(__MODULE__, {:start, info, scope}, 15_000)
 
+  def start(info, {:one, mac} = scope) when is_binary(mac),
+    do: GenServer.call(__MODULE__, {:start, info, scope}, 15_000)
+
   def cancel, do: GenServer.call(__MODULE__, :cancel)
   def authorized?(token), do: GenServer.call(__MODULE__, {:auth, token})
   defp now, do: System.monotonic_time(:second)
 
   def plan(peers, target, :all), do: groups(peers, target)
+
+  def plan(peers, target, {:one, mac}) do
+    if valid_mac?(mac) do
+      groups(Enum.filter(peers, &(&1.mac == mac)), target)
+    else
+      []
+    end
+  end
 
   def plan(peers, target, :pilot) do
     peers
@@ -29,18 +49,12 @@ defmodule HerzSchwarm.OtaBatch do
     |> Enum.chunk_every(2)
   end
 
+  defp valid_mac?(mac),
+    do: is_binary(mac) and Regex.match?(~r/^[0-9A-F]{2}(:[0-9A-F]{2}){5}\z/, mac)
+
   def groups(peers, target) do
     peers
-    |> Enum.filter(fn p ->
-      with true <- is_integer(p.age_ms) and p.age_ms in 0..15_000,
-           true <- is_binary(p.fw),
-           {:ok, v} <- Version.parse(p.fw),
-           true <- v.build == nil and v.pre == [] do
-        {v.major, v.minor, v.patch} >= {1, 12, 0} and {v.major, v.minor, v.patch} < target
-      else
-        _ -> false
-      end
-    end)
+    |> Enum.filter(&(FirmwareCheck.classify(&1, target) == :older))
     |> Enum.map(& &1.mac)
     |> Enum.uniq()
     |> Enum.chunk_every(10)
@@ -68,11 +82,17 @@ defmodule HerzSchwarm.OtaBatch do
   def handle_call(:status, _, s), do: {:reply, Map.take(s, Map.keys(@idle)), s}
 
   def handle_call({:auth, token}, _, s) do
-    ok =
-      s.active and is_binary(token) and
-        Enum.any?(s.tokens, &Plug.Crypto.secure_compare(&1, token))
+    mac =
+      s.active && is_binary(token) &&
+        Enum.find_value(s.tokens, fn {proof, mac} ->
+          if Plug.Crypto.secure_compare(proof, token), do: mac
+        end)
 
-    {:reply, ok, s}
+    if mac do
+      {:reply, true, %{s | downloaded: Enum.uniq([mac | s.downloaded])}}
+    else
+      {:reply, false, s}
+    end
   end
 
   def handle_call(:cancel, _, s) do
@@ -87,10 +107,16 @@ defmodule HerzSchwarm.OtaBatch do
          ^info <- BadgeOta.info(),
          key when is_binary(key) <- BadgeOta.key(),
          {:ok, image} <- File.read(path),
+         true <- :erlang.md5(image) == info.md5,
          true <-
            compatible?(image, key) ||
              "Privates OTA-Image ab 1.12.0 mit passender Konfiguration nötig.",
-         [_ | _] = groups <- plan(PeerTracker.get_status().peers, version, scope),
+         [_ | _] = groups <-
+           plan(
+             Enum.filter(FirmwareCheck.rows(PeerTracker.get_status()), &valid_mac?(&1.mac)),
+             version,
+             scope
+           ),
          true <- control("start") || "Hotspot konnte nicht gestartet werden." do
       next =
         Map.merge(@idle, %{
@@ -99,6 +125,8 @@ defmodule HerzSchwarm.OtaBatch do
           groups: groups,
           total: length(List.flatten(groups)),
           info: info,
+          target: BadgeOta.format_version(version),
+          sent: %{},
           tokens: [],
           started: now(),
           phase: :starting,
@@ -147,7 +175,7 @@ defmodule HerzSchwarm.OtaBatch do
   defp finish(s, text) do
     stopped = control("stop")
     msg = if stopped, do: text, else: text <> " · WLAN-Stopp prüfen!"
-    %{@idle | total: s.total, done: s.done, message: msg, missing: s.missing}
+    Map.merge(Map.take(s, Map.keys(@idle)), %{active: false, message: msg})
   end
 
   @impl true
@@ -199,11 +227,25 @@ defmodule HerzSchwarm.OtaBatch do
   end
 
   defp step(%{phase: :sending, queue: [mac | rest]} = s) do
-    {packet, token} = packet(s.info, mac, BadgeOta.key(), :rand.uniform(0xFFFFFFFF))
+    status = PeerTracker.get_status()
 
-    case Bridge.send_command(%{cmd: "badge_ota", pkt: Base.encode64(packet)}) do
-      {:ok, _} -> later(%{s | queue: rest, tokens: [token | s.tokens]}, 500)
-      _ -> finish(s, "Übertragung fehlgeschlagen")
+    eligible =
+      Enum.any?(status.peers, fn p ->
+        p.mac == mac and
+          FirmwareCheck.classify(
+            %{
+              p
+              | age_ms:
+                  FirmwareCheck.age(p, status.snapshot_ms, System.monotonic_time(:millisecond))
+            },
+            s.info.version
+          ) == :older
+      end)
+
+    if not eligible or not valid_mac?(mac) do
+      finish(s, "Ziel nicht mehr erreichbar oder nicht mehr geeignet: #{mac}")
+    else
+      send_one(s, mac, rest)
     end
   end
 
@@ -219,18 +261,57 @@ defmodule HerzSchwarm.OtaBatch do
   end
 
   defp step(%{phase: :waiting} = s) do
-    target = BadgeOta.format_version(s.info.version)
-
-    confirmed =
-      for p <- PeerTracker.get_status().peers, p.fw == target and p.age_ms < 15000, do: p.mac
+    confirmed = confirmations(s, PeerTracker.get_status(), System.monotonic_time(:millisecond))
 
     missing = s.missing -- confirmed
-    s = %{s | missing: missing, done: s.done + length(s.missing) - length(missing)}
+
+    s = %{
+      s
+      | missing: missing,
+        confirmed: confirmed ++ s.confirmed,
+        done: s.done + length(s.missing) - length(missing)
+    }
 
     cond do
       missing == [] -> step(%{s | phase: :starting, tokens: []})
       now() >= s.deadline -> finish(s, "Keine Bestätigung innerhalb von 90 s")
       true -> later(s, 2000)
     end
+  end
+
+  defp send_one(s, mac, rest) do
+    sent_at = System.monotonic_time(:millisecond)
+    {packet, token} = packet(s.info, mac, BadgeOta.key(), :rand.uniform(0xFFFFFFFF))
+
+    case Bridge.send_command(%{cmd: "badge_ota", pkt: Base.encode64(packet)}) do
+      {:ok, _} ->
+        later(
+          %{
+            s
+            | queue: rest,
+              tokens: [{token, mac} | s.tokens],
+              sent: Map.put(s.sent, mac, sent_at)
+          },
+          500
+        )
+
+      _ ->
+        finish(s, "Übertragung fehlgeschlagen")
+    end
+  end
+
+  def confirmations(s, status, now_ms) do
+    downloads = MapSet.new(s.downloaded)
+    pending = MapSet.new(s.missing)
+
+    for p <- status.peers,
+        p.fw == s.target,
+        MapSet.member?(pending, p.mac),
+        MapSet.member?(downloads, p.mac),
+        sent = s.sent[p.mac],
+        age = FirmwareCheck.age(p, status.snapshot_ms, now_ms),
+        is_integer(sent) and is_integer(age) and age <= 15_000 and now_ms - age > sent,
+        uniq: true,
+        do: p.mac
   end
 end

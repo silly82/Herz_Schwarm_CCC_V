@@ -191,10 +191,15 @@ defmodule HerzSchwarm.BadgeOta do
     end
   end
 
-  @doc ~s(Formatiert `{192, 168, 4, 1}` als "192.168.4.1".)
   def format_ip(ip) when is_tuple(ip), do: ip |> :inet.ntoa() |> to_string()
 
   @doc ~s(Formatiert `{1, 7, 0}` als "1.7.0".)
+  # Profile 1 embeds the service and four characteristic UUIDs.
+  def companion_image?(bin) do
+    Enum.all?(0..4, fn i -> String.contains?(bin, "f46d200#{i}-8196-4d47-a562-014f83b920a1") end)
+  end
+
+  @doc ~s(Formatiert `{192, 168, 4, 1}` als "192.168.4.1".)
   def format_version({maj, min, patch}), do: "#{maj}.#{min}.#{patch}"
 
   @doc "IPv4-Adressen dieses Rechners (ohne Loopback) als Vorschlag fuer die Server-Adresse."
@@ -238,7 +243,7 @@ defmodule HerzSchwarm.BadgeOta do
            :ok <- File.write(tmp, bin),
            :ok <- File.chmod(tmp, 0o600),
            :ok <- File.rename(tmp, path) do
-        {:ok, Map.put(meta, :path, path)}
+        {:ok, Map.merge(meta, %{path: path, ble: companion_image?(bin)})}
       end
 
     case result do
@@ -306,7 +311,7 @@ defmodule HerzSchwarm.BadgeOta do
 
     with {:ok, bin} <- File.read(path),
          {:ok, meta} <- inspect_image(bin) do
-      Map.put(meta, :path, path)
+      Map.merge(meta, %{path: path, ble: companion_image?(bin)})
     else
       {:error, :enoent} ->
         nil

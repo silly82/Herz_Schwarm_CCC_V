@@ -4,7 +4,18 @@ defmodule HerzSchwarmWeb.DashboardLive do
   alias HerzSchwarm.{EffectEngine, PeerTracker, Bridge, Metrics, EventLog, TapCounter}
   alias HerzSchwarmWeb.MonitorComponents
 
-  alias HerzSchwarm.PiUpdate
+  alias HerzSchwarm.{PiUpdate, BadgeOta, FirmwareCheck}
+
+  defp firmware_summary(peers) do
+    case BadgeOta.info() do
+      nil ->
+        "Kein Ziel"
+
+      %{version: v} ->
+        older = Enum.count(FirmwareCheck.rows(peers), &(FirmwareCheck.classify(&1, v) == :older))
+        "Soll #{BadgeOta.format_version(v)} · #{older} veraltet"
+    end
+  end
 
   defp wave_label(level),
     do: Enum.at(["Sehr nah", "Eher nah", "Standard", "Eher weit", "Sehr weit"], level - 1)
@@ -44,6 +55,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
       |> assign(
         pi_admin: admin,
         pi: PiUpdate.status(),
+        fw_summary: firmware_summary(peers),
         pi_notice: nil,
         pi_version: to_string(Application.spec(:herz_schwarm, :vsn)),
         bridge_connected: bridge_connected,
@@ -160,7 +172,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
           </.link>
 
           <.link navigate={~p"/badge-update"} id="badge-update-link" class="badge badge-info">
-            Badge-Update
+            Badge-Update · {@fw_summary}
           </.link>
 
           <span class="badge badge-info">
@@ -338,7 +350,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
         <div class="card">
           <h2>&#x1F3B5; Beat-Steuerung</h2>
-           <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
+          <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
           <form id="bpm-form" phx-change="set-bpm" class="flex items-center gap-3 mb-3">
             <label class="text-sm text-gray-400" for="bpm-slider">BPM</label>
             <input
@@ -372,7 +384,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div class="card">
           <h2>&#x1F3A8; Ambient Farbe (Modus 7)</h2>
-           <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
+          <%!-- phx-change feuert in LiveView nur innerhalb eines <form> --%>
           <form id="color-form" phx-change="set-color" class="flex items-center gap-3 mb-3">
             <input
               id="color-input"
@@ -423,7 +435,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
       <div class="card mb-6">
         <h2>&#x1F50E; Badges</h2>
-         <.pager list="badge" label="Badges" page={@badge_page} last={@badge_last} />
+        <.pager list="badge" label="Badges" page={@badge_page} last={@badge_last} />
         <p :if={@badge_rows == []} class="text-sm text-gray-400">
           Keine Badges in Funkreichweite der Bridge (Liste aktualisiert alle 5 s).
         </p>
@@ -483,7 +495,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
                   >
                     🔎 Finden
                   </button>
-                   <span :if={!r.online} class="text-xs text-gray-500">offline</span>
+                  <span :if={!r.online} class="text-xs text-gray-500">offline</span>
                   <span :if={r.online && !can_identify?(r.fw)} class="text-xs text-gray-500">
                     FW &lt; 1.3
                   </span>
@@ -512,7 +524,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
       <div class="card mb-6">
         <h2>&#x1F4AF; Tap-Counter</h2>
-         <MonitorComponents.tap_card taps={@tap_slice} />
+        <MonitorComponents.tap_card taps={@tap_slice} />
         <.pager list="tap" label="Taps" page={@tap_page} last={@tap_last} />
       </div>
 
@@ -524,7 +536,7 @@ defmodule HerzSchwarmWeb.DashboardLive do
             Diagnose &rarr;
           </.link>
         </div>
-         <MonitorComponents.log_list entries={@log} id="log-panel" />
+        <MonitorComponents.log_list entries={@log} id="log-panel" />
       </div>
 
       <div class="card">
@@ -566,7 +578,11 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("page", _, socket), do: {:noreply, socket}
 
-  def handle_event("controller-timeout", %{"seconds" => raw}, %{assigns: %{bridge_connected: true}} = socket)
+  def handle_event(
+        "controller-timeout",
+        %{"seconds" => raw},
+        %{assigns: %{bridge_connected: true}} = socket
+      )
       when is_binary(raw) and byte_size(raw) <= 3 do
     case Integer.parse(raw) do
       {seconds, ""} -> EffectEngine.set_controller_timeout(seconds)
@@ -578,7 +594,11 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("controller-timeout", _, socket), do: {:noreply, socket}
 
-  def handle_event("brightness", %{"percent" => raw}, %{assigns: %{bridge_connected: true}} = socket)
+  def handle_event(
+        "brightness",
+        %{"percent" => raw},
+        %{assigns: %{bridge_connected: true}} = socket
+      )
       when is_binary(raw) and byte_size(raw) <= 3 do
     case Integer.parse(raw) do
       {pct, ""} -> EffectEngine.set_brightness(pct)
@@ -590,7 +610,11 @@ defmodule HerzSchwarmWeb.DashboardLive do
 
   def handle_event("brightness", _, socket), do: {:noreply, socket}
 
-  def handle_event("rotation", %{"enabled" => value}, %{assigns: %{bridge_connected: true}} = socket)
+  def handle_event(
+        "rotation",
+        %{"enabled" => value},
+        %{assigns: %{bridge_connected: true}} = socket
+      )
       when value in ["true", "false"] do
     EffectEngine.set_rotation(value == "true")
     {:noreply, socket}
@@ -684,7 +708,13 @@ defmodule HerzSchwarmWeb.DashboardLive do
     Process.send_after(self(), :pi_status, 3000)
     state = PiUpdate.status()
     notice = if socket.assigns.pi == state, do: socket.assigns.pi_notice
-    {:noreply, assign(socket, pi: state, pi_notice: notice)}
+
+    {:noreply,
+     assign(socket,
+       pi: state,
+       pi_notice: notice,
+       fw_summary: firmware_summary(PeerTracker.get_status())
+     )}
   end
 
   def handle_info({:effect, state}, socket) do

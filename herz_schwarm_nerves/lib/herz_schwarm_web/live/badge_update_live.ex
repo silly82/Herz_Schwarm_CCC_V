@@ -6,7 +6,7 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
 
   use HerzSchwarmWeb, :live_view
 
-  alias HerzSchwarm.{BadgeOta, Bridge, PeerTracker, OtaBatch, PiUpdate}
+  alias HerzSchwarm.{BadgeOta, Bridge, PeerTracker, OtaBatch, PiUpdate, FirmwareCheck}
 
   @max_file_size 2 * 1024 * 1024
   @default_port 4000
@@ -19,10 +19,10 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
 
     managed = OtaBatch.managed?()
 
+    if connected?(socket), do: Process.send_after(self(), :batch, 1500)
+
     admin =
       if connected?(socket) and managed do
-        Process.send_after(self(), :batch, 1500)
-
         case get_connect_info(socket, :peer_data) do
           %{address: addr} -> PiUpdate.allowed?(addr)
           _ -> false
@@ -38,6 +38,7 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
       |> assign(
         bridge_connected: Bridge.connected?(),
         peers: peers.peers,
+        snapshot_ms: peers.snapshot_ms,
         managed: managed,
         admin: admin,
         batch: OtaBatch.status(),
@@ -67,6 +68,24 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
         if(assigns.info, do: BadgeOta.format_version(assigns.info.version))
       )
 
+    target = assigns.info && assigns.info.version
+
+    rows =
+      for p <- FirmwareCheck.rows(assigns) do
+        Map.put(p, :stand, FirmwareCheck.classify(p, target))
+      end
+
+    counts = Enum.frequencies_by(rows, & &1.stand)
+
+    assigns =
+      assign(assigns,
+        rows: rows,
+        counts: counts,
+        candidates: Map.get(counts, :older, 0),
+        verified: MapSet.new(assigns.batch.confirmed),
+        open_macs: MapSet.new(assigns.batch.missing)
+      )
+
     ~H"""
     <div class="max-w-4xl mx-auto px-4 py-6">
       <header class="flex items-center justify-between mb-6">
@@ -76,7 +95,7 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
           <span class={"badge #{if @bridge_connected, do: "badge-ok", else: "badge-err"}"}>
             Bridge: {if @bridge_connected, do: "verbunden", else: "getrennt"}
           </span>
-           <.link navigate={~p"/"} class="badge badge-info">&larr; Dashboard</.link>
+          <.link navigate={~p"/"} class="badge badge-info">&larr; Dashboard</.link>
         </div>
       </header>
 
@@ -157,6 +176,10 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
 
           <dd id="badge-fw-version" class="font-mono">{@target}</dd>
 
+          <dt class="text-gray-400">Image-Profil</dt>
+          <dd>
+            OTA · {if Map.get(@info, :ble), do: "BLE-Profil 1 erkannt", else: "BLE nicht erkannt"}
+          </dd>
           <dt class="text-gray-400">Größe</dt>
 
           <dd class="font-mono">{format_bytes(@info.size)}</dd>
@@ -182,6 +205,9 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
             Automatischer Stopp nach Abschluss oder spätestens nach zehn Minuten.
           </p>
 
+          <p :if={@batch.target} class="text-sm">
+            Auftrag für {@batch.target} · {length(@batch.downloaded)} geprüfte Download-Anfragen
+          </p>
           <p role="status">{@batch.message} · {@batch.done} von {@batch.total} bestätigt</p>
 
           <p :if={@batch.missing != []} class="text-sm break-all">
@@ -192,8 +218,9 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
             :if={@admin && !@batch.active}
             class="btn btn-go w-full"
             phx-click="batch-start"
+            phx-value-image={@info && Base.encode16(@info.md5)}
             phx-value-scope="pilot"
-            disabled={!@bridge_connected || !@key_configured || is_nil(@info)}
+            disabled={!can_trigger?(assigns) || @candidates == 0}
             data-confirm="Nur die zwei geeigneten Badges mit dem stärksten Signal aktualisieren?"
           >
             Testlauf · maximal 2 Badges
@@ -202,11 +229,12 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
             :if={@admin && !@batch.active}
             class="btn btn-go w-full mt-3"
             phx-click="batch-start"
+            phx-value-image={@info && Base.encode16(@info.md5)}
             phx-value-scope="all"
-            disabled={!@bridge_connected || !@key_configured || is_nil(@info)}
+            disabled={!can_trigger?(assigns) || @candidates == 0}
             data-confirm="Update-WLAN starten und ältere OTA-Badges gruppenweise aktualisieren?"
           >
-            WLAN starten und Badges aktualisieren
+            Alle veralteten Kandidaten aktualisieren ({@candidates})
           </button>
 
           <button
@@ -257,34 +285,59 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
         </p>
       </div>
 
-      <div class="card">
-        <h2>&#x1F50E; Badges</h2>
-
-        <p :if={@peers == []} class="text-sm text-gray-400">
-          Keine Badges in Funkreichweite der Bridge (Liste aktualisiert alle 5 s).
+      <div id="firmware-check" class="card overflow-x-auto">
+        <h2>Firmwarekontrolle · Soll {@target || "noch nicht festgelegt"}</h2>
+        <p class="text-sm text-gray-400 my-2">
+          Ziel ist das abgelegte Image. Die Bridge meldet Version und Empfangsalter.
+          BLE und OTA sind optionale Build-Funktionen. Gleiche Versionen können unterschiedlich ausgestattet sein.
         </p>
-
-        <table :if={@peers != []} class="w-full text-sm">
+        <p :if={@rows == []} class="text-sm text-gray-400">
+          Keine Badges in Funkreichweite der Bridge.
+        </p>
+        <div class="flex flex-wrap gap-2 my-3" id="firmware-counts">
+          <span
+            :for={key <- [:current, :older, :newer, :legacy, :stale, :unknown, :no_target]}
+            :if={Map.has_key?(@counts, key)}
+            class={"badge " <> tone(key)}
+          >
+            {FirmwareCheck.label(key)} · {@counts[key]}
+          </span>
+        </div>
+        <table :if={@rows != []} class="w-full text-sm">
           <thead>
             <tr class="text-left text-gray-400">
-              <th class="py-1">MAC</th>
-
-              <th>FW</th>
-
-              <th>Stand</th>
+              <th>MAC</th><th>Ist</th><th>Stand</th><th>Funktionen laut Version</th><th>OTA</th>
             </tr>
           </thead>
-
           <tbody>
-            <tr :for={p <- @peers} class="border-t border-gray-800">
-              <td class="py-1 font-mono whitespace-nowrap">{p.mac}</td>
-
-              <td class="font-mono">{p.fw}</td>
-
-              <td>{peer_status(p.fw, @target)}</td>
+            <tr :for={p <- @rows} class="border-t border-gray-800">
+              <td class="py-2 font-mono whitespace-nowrap">{p.mac}</td>
+              <td class="font-mono">{p.fw || "–"}</td>
+              <td><span class={"badge " <> tone(p.stand)}>{FirmwareCheck.label(p.stand)}</span></td>
+              <td>{FirmwareCheck.capabilities(p.fw)}</td>
+              <td>
+                <span :if={MapSet.member?(@verified, p.mac)} class="text-green-400">✓ {@batch.target} bestätigt</span>
+                <span :if={MapSet.member?(@open_macs, p.mac)}>{@batch.target} offen</span>
+                <button
+                  :if={@managed && @admin && !@batch.active && p.stand == :older}
+                  class="btn btn-go"
+                  phx-click="batch-start"
+                  phx-value-image={@info && Base.encode16(@info.md5)}
+                  phx-value-scope="one"
+                  phx-value-mac={p.mac}
+                  disabled={!can_trigger?(assigns)}
+                  data-confirm={"Nur #{p.mac} auf #{@target} aktualisieren?"}
+                >
+                  Aktualisieren
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
+        <p class="text-sm text-gray-400 mt-3">
+          Gruppen-OTA ab 1.12.0 mit privatem OTA-Build und höchstens 15 Sekunden Empfangsalter.
+          Nur im Pi-Hotspot-Modus sind einzelne MACs adressierbar. Ein Haken bestätigt die Version nach einer autorisierten Download-Anfrage.
+        </p>
       </div>
     </div>
     """
@@ -299,8 +352,26 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
 
   def handle_event("trigger", _, %{assigns: %{managed: true}} = socket), do: {:noreply, socket}
 
-  def handle_event("batch-start", %{"scope" => scope}, socket) when scope in ["pilot", "all"] do
-    msg = OtaBatch.start(socket.assigns.info, if(scope == "pilot", do: :pilot, else: :all))
+  def handle_event(
+        "batch-start",
+        params,
+        %{assigns: %{managed: true, info: %{md5: md5} = info}} = socket
+      ) do
+    scope =
+      case params do
+        %{"scope" => "one", "mac" => mac} when is_binary(mac) -> {:one, mac}
+        %{"scope" => "pilot"} -> :pilot
+        %{"scope" => "all"} -> :all
+        _ -> nil
+      end
+
+    msg =
+      if scope && params["image"] == Base.encode16(md5) do
+        OtaBatch.start(info, scope)
+      else
+        "Ziel oder Firmware geändert. Bitte erneut prüfen."
+      end
+
     {:noreply, assign(socket, batch: OtaBatch.status(), trigger_error: msg)}
   end
 
@@ -378,7 +449,12 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
 
   @impl true
   def handle_info({:peers, status}, socket) do
-    {:noreply, assign(socket, bridge_connected: status.bridge_connected, peers: status.peers)}
+    {:noreply,
+     assign(socket,
+       bridge_connected: status.bridge_connected,
+       peers: status.peers,
+       snapshot_ms: status.snapshot_ms
+     )}
   end
 
   def handle_info(:batch, socket) do
@@ -427,9 +503,10 @@ defmodule HerzSchwarmWeb.BadgeUpdateLive do
     assigns.bridge_connected and assigns.info != nil and assigns.key_configured
   end
 
-  defp peer_status(_fw, nil), do: "—"
-  defp peer_status(fw, target) when fw == target, do: "aktuell"
-  defp peer_status(_fw, _target), do: "älter oder anders"
+  defp tone(:current), do: "badge-ok"
+  defp tone(:older), do: "bg-yellow-900 text-yellow-200"
+  defp tone(:legacy), do: "badge-err"
+  defp tone(_), do: "badge-info"
 
   defp store_error_text(:busy), do: "Ein Update läuft."
 

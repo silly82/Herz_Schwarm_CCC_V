@@ -33,6 +33,7 @@ defmodule HerzSchwarm.PeerTracker do
     :peer_count,
     :batch,
     :last_pong,
+    :snapshot_ms,
     peers: [],
     pending: [],
     offline: MapSet.new()
@@ -156,7 +157,14 @@ defmodule HerzSchwarm.PeerTracker do
 
     if rows do
       for p <- rows, do: Metrics.add_rssi(p.mac, p.rssi, p.fw, p.age_ms)
-      state = %{state | peers: Enum.sort_by(rows, & &1.mac), peer_count: n}
+
+      state = %{
+        state
+        | snapshot_ms: System.monotonic_time(:millisecond),
+          peers: Enum.sort_by(rows, & &1.mac),
+          peer_count: n
+      }
+
       broadcast_status(state)
       {:noreply, state}
     else
@@ -187,7 +195,15 @@ defmodule HerzSchwarm.PeerTracker do
 
   def handle_info({:bridge, %{"evt" => "peers"}}, state) do
     peers = Enum.sort_by(state.pending, & &1.mac)
-    state = %{state | peers: peers, pending: [], peer_count: length(peers)}
+
+    state = %{
+      state
+      | snapshot_ms: System.monotonic_time(:millisecond),
+        peers: peers,
+        pending: [],
+        peer_count: length(peers)
+    }
+
     broadcast_status(state)
     {:noreply, state}
   end
@@ -263,6 +279,7 @@ defmodule HerzSchwarm.PeerTracker do
       bridge_connected: state.bridge_connected,
       peer_count: state.peer_count,
       last_pong: state.last_pong,
+      snapshot_ms: state.snapshot_ms,
       peers: state.peers
     }
 
