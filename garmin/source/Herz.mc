@@ -19,7 +19,7 @@ class HerzApp extends Application.AppBase {
 
 class Badge extends Ble.BleDelegate {
     const names = ["Status lesen","Finden","Limit 30 %","Limit 50 %","Limit 100 %",
-                   "Rot","Gruen","Blau","Automatik","Fest","Reset?"];
+                   "Rot","Grün","Blau","Automatik","Fest","Reset?"];
     const bodies = [null,[19],[16,30],[16,50],[16,100],[18,234,53,88],
                     [18,17,155,121],[18,36,128,229],[17,0],[17,1],[20]];
     var uuids = [];
@@ -40,6 +40,14 @@ class Badge extends Ble.BleDelegate {
     var nextRead = 0;
     var operationLimit = 0;
     var reset = false;
+    var resetUntil = 0;
+    var offline = false;
+    var scanUntil = 0;
+    function remaining() {
+        var seconds = (limit-tick+3)/4;
+        if (seconds<0) { seconds=0; }
+        return (seconds/60).toString()+":"+(seconds%60).format("%02d");
+    }
     var confirmed = false;
 
     function initialize() {
@@ -71,6 +79,9 @@ class Badge extends Ble.BleDelegate {
 
     function start() {
         selected = 0;
+        line = "";
+        detail = "";
+        offline = false;
         tick = 0;
         limit = 200;
         nextRead = 0;
@@ -98,6 +109,7 @@ class Badge extends Ble.BleDelegate {
         try { scan(); } catch(ex) { finish("Scanfehler"); }
     }
     function scan() {
+        scanUntil = tick+20;
         phase = "scan";
         message = "Suche Herz...";
         Ble.setScanState(Ble.SCAN_STATE_SCANNING);
@@ -117,10 +129,12 @@ class Badge extends Ble.BleDelegate {
     }
     function step() as Void {
         tick++;
+        if (reset && tick>=resetUntil) { reset=false; Ui.requestUpdate(); }
+        if (confirmed && (limit-tick)%4==0) { Ui.requestUpdate(); }
         if (operationLimit > 0 && tick >= operationLimit) { finish("Keine Antwort"); return; }
         if (tick>=limit) { finish("Zeit abgelaufen"); return; }
         try {
-            if (phase.equals("scan") && tick>=20) {
+            if (phase.equals("scan") && tick>=scanUntil) {
                 if (candidate==null) { finish("Kein Badge"); return; }
                 Ble.setScanState(Ble.SCAN_STATE_OFF);
                 phase = "connect";
@@ -140,6 +154,8 @@ class Badge extends Ble.BleDelegate {
         if (status!=Ble.CONNECTION_STATE_CONNECTED) { finish("Getrennt"); return; }
         if (!phase.equals("connect")) { return; }
         phase = "bond";
+        message = "Verschlüsseln";
+        Ui.requestUpdate();
         try {
             if (!(dev has :requestBond)) { finish("Bonding fehlt"); return; }
             if (dev.isBonded()) { readInfo(); }
@@ -164,6 +180,8 @@ class Badge extends Ble.BleDelegate {
         var id=ch.getUuid();
         if (id.equals(uuids[1]) && phase.equals("info")) {
             if (v.size()!=5 || v[0]!=1 || (v[4]&31)!=31) { finish("Profil ungueltig"); return; }
+            message = "FW "+v[1]+"."+v[2]+"."+v[3];
+            Ui.requestUpdate();
             phase="verify";
             nextRead=tick+1;
         } else if (id.equals(uuids[2]) && phase.equals("verify")) {
@@ -181,16 +199,20 @@ class Badge extends Ble.BleDelegate {
             }
             nextRead=tick+1;
         } else if (id.equals(uuids[4]) && phase.equals("read")) {
-            if (v.size()!=11) { finish("Statusfehler"); return; }
-            if (pending!=0 && v[0]!=pending) { nextRead=tick+1; return; }
-            if (pending!=0 && v[1]==0) { limit=tick+480; }
-            line = (pending!=0 && v[1]!=0) ? "Fehler "+v[1] : "Limit "+v[2]+" %";
-            detail = "Aktiv "+v[3]+" % "+(v[5]==1 ? "Auto":"Fest");
-            pending=0;
-            operationLimit=0;
-            phase="ready";
-            Ui.requestUpdate();
+            receiveStatus(v);
         }
+    }
+    function receiveStatus(v) {
+        if (v.size()!=11) { finish("Statusfehler"); return; }
+        if (pending!=0 && v[0]!=pending) { nextRead=tick+1; return; }
+        if (pending!=0 && v[1]==0) { limit=tick+480; }
+        line = (pending!=0 && v[1]!=0) ? "Fehler "+v[1] : "Limit "+v[2]+" %";
+        offline = v[10]==1;
+        detail = "Aktiv "+v[3]+" % "+(v[5]==1 ? "Auto":"Fest");
+        pending=0;
+        operationLimit=0;
+        phase="ready";
+        Ui.requestUpdate();
     }
     function onCharacteristicWrite(ch,status) {
         if (!phase.equals("write") || !ch.getService().getDevice().equals(device)) { return; }
@@ -205,19 +227,23 @@ class Badge extends Ble.BleDelegate {
             Ui.requestUpdate();
         }
     }
+    function command(number,index) {
+        var payload=[1,number]b;
+        var args=bodies[index];
+        for(var i=0; i<args.size(); i++){ payload.add(args[i]); }
+        return payload;
+    }
     function select() {
         if (phase.equals("idle")) { start(); return; }
         if (!phase.equals("ready")) { return; }
-        if (selected==10 && !reset) { reset=true; Ui.requestUpdate(); return; }
+        if (selected==10 && !reset) { reset=true; resetUntil=tick+16; Ui.requestUpdate(); return; }
         reset=false;
         operationLimit=tick+24;
         if (selected==0) { phase="read"; nextRead=tick+1; }
         else {
             seq=seq%255+1;
             pending=seq;
-            var payload=[1,seq]b;
-            var args=bodies[selected];
-            for(var i=0; i<args.size(); i++){ payload.add(args[i]); }
+            var payload=command(seq,selected);
             phase="write";
             try { characteristic(3).requestWrite(payload,{:writeType=>Ble.WRITE_TYPE_WITH_RESPONSE}); }
             catch(ex) { finish("Senden fehlg."); }
@@ -250,7 +276,12 @@ class HerzView extends Ui.View {
         var x=w/2;
         var center=G.TEXT_JUSTIFY_CENTER|G.TEXT_JUSTIFY_VCENTER;
         dc.setColor(0xff506d,G.COLOR_TRANSPARENT);
-        dc.drawText(x,h/6,G.FONT_SMALL,"HERZ",center);
+        if (b.confirmed) {
+            dc.setColor(b.offline ? 0xffaa44 : 0xff506d,G.COLOR_TRANSPARENT);
+            dc.drawText(x,h/6,G.FONT_XTINY,(b.offline ? "Offline " : "Herz ")+b.remaining(),center);
+        } else {
+            dc.drawText(x,h/6,G.FONT_SMALL,"HERZ",center);
+        }
         dc.setColor(G.COLOR_WHITE,G.COLOR_TRANSPARENT);
         if (b.phase.equals("verify") && b.pattern!=null) {
             var step=h/11;
@@ -266,7 +297,7 @@ class HerzView extends Ui.View {
             dc.drawText(x,h/2,G.FONT_SMALL,b.phase.equals("ready")?(b.reset?"Reset OK?":b.names[b.selected]):"...",center);
             dc.setColor(G.COLOR_WHITE,G.COLOR_TRANSPARENT);
             dc.drawText(x,h*67/100,G.FONT_XTINY,b.detail,center);
-            dc.drawText(x,h*80/100,G.FONT_XTINY,"Hoch / Runter",center);
+            dc.drawText(x,h*80/100,G.FONT_XTINY,b.reset ? "Start bestätigt" : "Hoch / Runter",center);
         } else {
             dc.drawText(x,h*43/100,G.FONT_SMALL,b.message,center);
             dc.drawText(x,h*64/100,G.FONT_XTINY,b.phase.equals("idle")?"Start / Tippen":"Zurueck: Abbruch",center);

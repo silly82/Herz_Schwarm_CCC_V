@@ -1,4 +1,5 @@
 <resources>
     <string id="Name">Herz Companion</string>
+    <string id="BetaName">Herz Beta</string>
     <bitmap id="Icon" filename="herz.svg"/>
 </resources>

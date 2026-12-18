@@ -1,5 +1,5 @@
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
-    <iq:application id="739410eee17b43d89250e8ecb93d7196" type="watch-app" name="@Strings.Name" entry="HerzApp" launcherIcon="@Drawables.Icon" minSdkVersion="4.2.5" version="0.1.0">
+    <iq:application id="739410eee17b43d89250e8ecb93d7196" type="watch-app" name="@Strings.Name" entry="HerzApp" launcherIcon="@Drawables.Icon" minSdkVersion="4.2.5" version="0.1.1">
         <iq:products>
             <iq:product id="fenix7"/>
             <iq:product id="fr970"/>
