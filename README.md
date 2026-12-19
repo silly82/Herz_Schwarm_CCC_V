@@ -7,7 +7,7 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
-**Entwicklungsstand 1.16.0 auf main** · [BLE-Companion und Testclient](docs/Companion.md). Bluetooth ist standardmäßig deaktiviert. Der Funkbetrieb mit mehreren Firmwareständen ist noch am Gerät zu prüfen.
+**Stabile Version 1.16.0** · [BLE-Companion und Testclient](docs/Companion.md). Bluetooth ist standardmäßig deaktiviert. Der Funkbetrieb mit mehreren Firmwareständen ist noch am Gerät zu prüfen.
 
 ### [USB-Flasher im Browser](https://silly82.github.io/Herz_Schwarm_CCC_V/)
 
@@ -500,7 +500,7 @@ scripts/version.sh tag            # annotierten Tag setzen
 
 **Beispiel:** Code-Stand ist `1.2.0`, seit `v1.2.0.0` gab es 5 Commits → Tag `v1.2.0.5`. Nach Merge in `main` und Diskussion über ein neues Feature wird C auf `1` gesetzt → `1.2.1` → nächster Tag wird `v1.2.1.0`. Bump auf `1.3.0` (großes Feature) → C wieder auf `0` → `v1.3.0.0`. Bump auf `2.0.0` (Breaking Change) → kompletter Reset.
 
-**Aktueller Stand:** 1.16.0 (Companion-Prototyp). Letzter stabiler Stand 1.13.0.
+**Aktueller Stand:** 1.16.0 (stabil). Die optionalen Companion-Apps bleiben im Test.
 
 **Versionsverlauf Badge:**
 

@@ -2,7 +2,7 @@
 
 [Bedienung und Fehlercodes · User guide and error codes](Companion-Guide.md)
 
-1.16.0 · 18.12.2026 · Entwicklungsstand
+1.16.0 · 19.12.2026 · Firmware stabil, Companion-Apps in Erprobung
 
 ## Aktueller Prototyp
 
