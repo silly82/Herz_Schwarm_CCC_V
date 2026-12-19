@@ -8,7 +8,7 @@ Native Connect-IQ-Geräte-App in Monkey C für fēnix 8 (Beta), fēnix 7 und For
 
 1. BOOT am Badge drei Sekunden halten und loslassen. Die beiden blauen LEDs markieren das Verbindungsfenster.
 2. App öffnen, Start drücken oder tippen. Die Suche dauert etwa fünf Sekunden. Nur ein offenes Badge zulassen.
-3. BLE-Kopplung bestätigen, falls die Uhr fragt. Bei gleicher blauer 4×4-Matrix BOOT am Badge kurz drücken. Bei Abweichung mit Zurück abbrechen. Erst die bestätigte und verschlüsselte Sitzung erlaubt Steuerbefehle.
+3. BLE-Kopplung bestätigen, falls die Uhr fragt. Bei gleicher blauer 4×4-Matrix BOOT am Badge kurz antippen und sofort loslassen (höchstens 250 ms). Bei Abweichung mit Zurück abbrechen. Erst die bestätigte und verschlüsselte Sitzung erlaubt Steuerbefehle.
 4. Mit Hoch und Runter oder Wischen durch die Aktionen wechseln. Mit Start oder Tippen ausführen. Status, Finden, drei Helligkeitslimits, fünf Farben, Automatik, feste Ausrichtung und Zurücksetzen stehen zur Wahl. Reset innerhalb von vier Sekunden zweimal bestätigen. Die Restzeit ist geschätzt. Offline zeigt den Controller-Ausfall beim letzten Statusabruf an.
 5. Zurück trennt die Verbindung. Das Badge beendet die Sitzung nach zwei Minuten ohne erfolgreiche Änderung oder Finden-Befehl.
 
@@ -39,4 +39,8 @@ $key = "$HOME/.garmin-herz/beta.der"
 & "$sdk/bin/monkeyc.bat" -f beta.jungle -r -e -l 1 -y $key -o "$env:TEMP/Herz-Beta-Fenix8-0.1.2.iq"
 ```
 
-Die sechs Simulatortests prüfen Restzeit, Reset-Bestätigung, Statusantworten und Befehlsbytes. Für den ersten Gerätetest die installierte Version als Referenz verwenden. Zuerst mit einem offenen Badge koppeln, Muster vergleichen und Finden testen. Danach Limit, Ausrichtung und Farbe prüfen. Zum Schluss trennen, neu koppeln und zwei Minuten ohne Schreibbefehl warten. Mit zwei gleichzeitig geöffneten Badges muss die App die Auswahl abbrechen.
+Die sechs Simulatortests prüfen Restzeit, Reset-Bestätigung, Statusantworten und Befehlsbytes. Für den Vergleich mit 0.1.2 die installierte Version als Referenz verwenden. Zuerst mit einem offenen Badge koppeln, Muster vergleichen und Finden testen. Danach Limit, Ausrichtung und Farbe prüfen. Zum Schluss trennen, neu koppeln und zwei Minuten ohne Schreibbefehl warten. Mit zwei gleichzeitig geöffneten Badges muss die App die Auswahl abbrechen.
+
+## Gerätetest am 19.12.2026
+
+Für die fēnix 8 mit Beta 0.1.0 und Badge 1.16.0 BLE hat der Nutzer alle Uhrfunktionen als funktionierend bestätigt. Beim ersten Versuch blieb das blaue Muster wegen eines zu langen Tastendrucks sichtbar. Ein kurzer Tipp bestätigte die Kopplung. Die Grenze bleibt bei 250 ms. Mehrfachsuche und automatischer Sitzungsablauf sind separat zu prüfen.

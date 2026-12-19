@@ -134,7 +134,7 @@ Control in Profil 1 akzeptiert je nach Opcode 3, 4 oder 6 Bytes. Version, Sequen
 - iOS mit SwiftUI und Core Bluetooth als erste vollständige App. [Apple](https://developer.apple.com/documentation/corebluetooth)
 - Arduino als BLE-Fernbedienung mit Drehgeber und Taster auf einem unterstützten Central-Board. Gemeinsame Protokolltests vor Entwicklung der Oberflächen. [ArduinoBLE](https://docs.arduino.cc/libraries/arduinoble/)
 - [Sailfish OS 0.1.4](../sailfish/README.md) nutzt Silica, QtDBus und BlueZ. Die App bietet einen Helligkeitsregler, fünf Farben und die Wahl zwischen automatischer und fester Ausrichtung. Auf dem Jolla Phone (2026) mit Sailfish OS 5.2.0.22 wurden mit App 0.1.3 Suche, Kopplung und Musteranzeige mit Firmware 1.16.0 geprüft.
-- [Garmin 0.1.2](../garmin/README.md) nutzt Monkey C und verbindet sich direkt per BLE. Die Testziele fēnix 7 und Forerunner 970 unterstützen laut SDK die Kopplung über `requestBond()`. Die fēnix-8-Beta hat eine eigene App-ID. Drei Helligkeitsstufen und fünf Farben stehen zur Auswahl. Auf der Uhr Verschlüsselung und erneute Kopplung testen.
+- [Garmin 0.1.2](../garmin/README.md) nutzt Monkey C und verbindet sich direkt per BLE. Die Testziele fēnix 7 und Forerunner 970 unterstützen laut SDK die Kopplung über `requestBond()`. Die fēnix-8-Beta hat eine eigene App-ID. Drei Helligkeitsstufen und fünf Farben stehen zur Auswahl. Auf der fēnix 8 wurden alle Uhrfunktionen der Beta 0.1.0 mit Badge 1.16.0 erfolgreich getestet. Der Gerätetest für 0.1.2 steht aus.
 - [Android 0.1.1](../android/README.md) mit Kotlin und BluetoothGatt. [Android](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview)
 
 ## Freigabe in Stufen
