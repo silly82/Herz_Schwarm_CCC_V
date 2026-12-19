@@ -7,7 +7,7 @@ Synchronized ESP-NOW Heart Badges for the CCC Camp & Congress.
 
 ## Deutsch
 
-**Entwicklungsbranch 1.16.0** · [BLE-Companion und Testclient](docs/Companion.md). Bluetooth ist standardmäßig deaktiviert. Der Funkbetrieb mit mehreren Firmwareständen ist noch am Gerät zu prüfen.
+**Entwicklungsstand 1.16.0 auf main** · [BLE-Companion und Testclient](docs/Companion.md). Bluetooth ist standardmäßig deaktiviert. Der Funkbetrieb mit mehreren Firmwareständen ist noch am Gerät zu prüfen.
 
 ### [USB-Flasher im Browser](https://silly82.github.io/Herz_Schwarm_CCC_V/)
 

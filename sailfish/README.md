@@ -36,7 +36,7 @@ Jolla Phone (2026), Sailfish OS 5.2.0.22 aarch64, Badge 1.16.0. Das mit SDK-Ziel
 
 Geprüft wurden die Suche nach einem Badge, Kopplung, Musteranzeige, BOOT-Bestätigung, Status, Finden, Helligkeitslimit von 100 auf 50 Prozent und zurück, feste und automatische Ausrichtung, Blau, Zurücksetzen und Trennen. Die Prüfung erfolgte über die App und die Statusantworten des Badges. Die physische LED-Ausgabe wurde nicht unabhängig gemessen.
 
-Offen bleiben eine erneute Kopplung mit wechselnder Adresse, der Abbruch bei mehreren offenen Badges und der Ablauf der Sitzung. Keine Store-Freigabe.
+Am 19.12.2026 erkannte das Jolla mit 0.1.3 bei zwei Suchläufen jeweils zwei offene Badges und brach beide Male vor der Kopplung ab. Offen bleiben eine erneute Kopplung mit wechselnder Adresse und der automatische Sitzungsablauf. Keine Store-Freigabe.
 
 ## Oberflächentest ohne Display
 

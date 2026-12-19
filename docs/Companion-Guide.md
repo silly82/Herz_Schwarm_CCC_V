@@ -99,6 +99,6 @@ Only interpret a result as an acknowledgement when its sequence matches the pend
 | Sailfish OS | 0.1.4 | aarch64, armv7hl, i486 RPM, i486 headless UI check |
 | Garmin | 0.1.2 | fēnix 8 simulator, signed IQ packages |
 
-Diese Builds wurden noch nicht mit echter Hardware getestet. Am 19.12.2026 bestätigte der Nutzer alle Uhrfunktionen der Beta 0.1.0 auf der fēnix 8 mit Badge 1.16.0 BLE. Der erfolgreiche Jolla-Gerätetest betraf 0.1.3.
+Diese Builds wurden noch nicht mit echter Hardware getestet. Am 19.12.2026 bestätigte der Nutzer alle Uhrfunktionen der Beta 0.1.0 auf der fēnix 8 mit Badge 1.16.0 BLE. Auf dem Jolla mit 0.1.3 wurde am 19.12.2026 zusätzlich zweimal der Abbruch bei zwei offenen Badges bestätigt.
 
-These builds still need physical device tests. On 19 December 2026 the user confirmed that all watch controls worked on a fēnix 8 running beta 0.1.0 with badge firmware 1.16.0 BLE. The previous successful Jolla test used 0.1.3.
+These builds still need physical device tests. On 19 December 2026 the user confirmed that all watch controls worked on a fēnix 8 running beta 0.1.0 with badge firmware 1.16.0 BLE. On 19 December 2026 the Jolla running 0.1.3 also detected two open badges twice and stopped before pairing both times.

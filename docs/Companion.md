@@ -6,7 +6,7 @@
 
 ## Aktueller Prototyp
 
-Auf dem Branch `feature/companion-ble` gibt es eine Windows-Oberfläche, eine CLI und native Test-Apps für [Android](../android/README.md), [Sailfish OS](../sailfish/README.md) und [Garmin](../garmin/README.md). Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Neue Clients werden nativ für die jeweilige Plattform entwickelt. [BLE-Dauertest und OTA-Prüfung](Companion-Test-2026-12-18.md)
+Auf `main` gibt es eine Windows-Oberfläche, eine CLI und native Test-Apps für [Android](../android/README.md), [Sailfish OS](../sailfish/README.md) und [Garmin](../garmin/README.md). Der Standard-Sketch ohne Build-Option enthält weiterhin kein BLE. Neue Clients werden nativ für die jeweilige Plattform entwickelt. [BLE-Dauertest und OTA-Prüfung](Companion-Test-2026-12-18.md)
 
 ### Build für ein einzelnes Testgerät
 
